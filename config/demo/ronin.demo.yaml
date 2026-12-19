@@ -1,0 +1,15 @@
+# Configuración mínima para `ronin demo`. Cópiala como
+# ~/.config/ronin-demo/ronin.yaml y pon aquí el chat id del dueño.
+# El comando iguala el modo a live, pero todos los clientes son falsos.
+mode: live
+timezone: America/Santiago
+# Interfaz del demo: en inglés.
+ui_language: en
+# El scheduler queda apagado en demo; las tarjetas se piden con /demo.
+search_interval_minutes: 45
+# Chat id numérico del dueño (el mismo que responde /demo).
+telegram_chat_id: 123456789
+proposal:
+  # En demo ninguna tarjeta se envía sola: el flujo se graba a mano.
+  auto_send: false
+  prepare_priority: false

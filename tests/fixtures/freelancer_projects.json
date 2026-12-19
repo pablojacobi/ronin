@@ -1,0 +1,198 @@
+{
+  "status": "success",
+  "result": {
+    "projects": [
+      {
+        "id": 40872001,
+        "owner_id": 551100,
+        "title": "FastAPI Backend & PostgreSQL Pipeline",
+        "type": "fixed",
+        "seo_url": "python/FastAPI-Backend-PostgreSQL-Pipeline",
+        "currency": {
+          "id": 1,
+          "code": "USD",
+          "sign": "$",
+          "name": "US Dollar",
+          "exchange_rate": 1.0
+        },
+        "budget": {
+          "minimum": 750.0,
+          "maximum": 1500.0
+        },
+        "bid_stats": {
+          "bid_count": 12,
+          "bid_avg": 1100.0
+        },
+        "time_submitted": 1797506500,
+        "bidperiod": 10,
+        "description": "We need a senior Python developer to build a FastAPI backend with PostgreSQL and automated ingestion tests.",
+        "jobs": [
+          {
+            "id": 13,
+            "name": "Python"
+          },
+          {
+            "id": 607,
+            "name": "PostgreSQL"
+          }
+        ]
+      },
+      {
+        "id": 40872002,
+        "owner_id": 551101,
+        "title": "LLM Agent Evaluation Harness (Part-time)",
+        "type": "hourly",
+        "seo_url": "python/LLM-Agent-Evaluation-Harness",
+        "currency": {
+          "id": 1,
+          "code": "USD",
+          "sign": "$",
+          "name": "US Dollar",
+          "exchange_rate": 1.0
+        },
+        "budget": {
+          "minimum": 45.0,
+          "maximum": 70.0
+        },
+        "bid_stats": {
+          "bid_count": 8,
+          "bid_avg": 55.0
+        },
+        "time_submitted": 1797506400,
+        "bidperiod": 7,
+        "description": "Looking for a senior engineer (15 h/week) to maintain a Python + TypeScript LLM evaluation harness.",
+        "jobs": [
+          {
+            "id": 13,
+            "name": "Python"
+          },
+          {
+            "id": 979,
+            "name": "Typescript"
+          }
+        ]
+      },
+      {
+        "id": 40871418,
+        "owner_id": null,
+        "title": "Build Data Automation Tool",
+        "type": "fixed",
+        "seo_url": "python/Build-Data-Automation-Tool",
+        "currency": {
+          "id": 1,
+          "code": "USD",
+          "sign": "$",
+          "name": "US Dollar",
+          "exchange_rate": 1.0
+        },
+        "budget": {
+          "minimum": 30.0,
+          "maximum": 250.0
+        },
+        "bid_stats": {
+          "bid_count": 160,
+          "bid_avg": 112.56
+        },
+        "time_submitted": 1797506026,
+        "bidperiod": 7,
+        "description": "I need a Python, JavaScript, HTML, or C++ program that works with data or automation.",
+        "jobs": [
+          {
+            "id": 13,
+            "name": "Python"
+          }
+        ]
+      },
+      {
+        "id": 40870979,
+        "owner_id": null,
+        "title": "Zynga Poker Chip Transfer Management Panel",
+        "type": "fixed",
+        "seo_url": "javascript/Zynga-Poker-Chip-Transfer-Management",
+        "currency": {
+          "id": 1,
+          "code": "USD",
+          "sign": "$",
+          "name": "US Dollar",
+          "exchange_rate": 1.0
+        },
+        "budget": {
+          "minimum": 250.0,
+          "maximum": 750.0
+        },
+        "bid_stats": {
+          "bid_count": 217,
+          "bid_avg": 424.33
+        },
+        "time_submitted": 1797488653,
+        "bidperiod": 7,
+        "description": "Looking for a developer to build a web-based management panel.",
+        "jobs": [
+          {
+            "id": 13,
+            "name": "Python"
+          }
+        ]
+      },
+      {
+        "id": 40871226,
+        "owner_id": null,
+        "title": "Automate Excel Report Updates",
+        "type": "fixed",
+        "seo_url": "python/Automate-Excel-Report-Updates",
+        "currency": {
+          "id": 11,
+          "code": "INR",
+          "sign": "\u20b9",
+          "name": "Indian Rupee",
+          "exchange_rate": 0.010833
+        },
+        "budget": {
+          "minimum": 600.0,
+          "maximum": 1500.0
+        },
+        "bid_stats": {
+          "bid_count": 15,
+          "bid_avg": 917.33
+        },
+        "time_submitted": 1797498180,
+        "bidperiod": 7,
+        "description": "Automate sales and payment reports in Excel.",
+        "jobs": [
+          {
+            "id": 13,
+            "name": "Python"
+          }
+        ]
+      }
+    ],
+    "users": {
+      "551100": {
+        "id": 551100,
+        "location": {
+          "country": {
+            "name": "United States"
+          }
+        },
+        "status": {
+          "payment_verified": true,
+          "email_verified": true,
+          "deposit_made": true,
+          "identity_verified": false
+        }
+      },
+      "551101": {
+        "id": 551101,
+        "location": {
+          "country": {
+            "name": "Canada"
+          }
+        },
+        "status": {
+          "payment_verified": false,
+          "email_verified": true
+        }
+      }
+    }
+  }
+}

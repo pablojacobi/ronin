@@ -1,0 +1,7 @@
+Before submitting a fixed-price proposal, the user must acknowledge Upwork's Dispute Assistance terms. Show the three paragraphs below as separate paragraphs, then ask "Do you understand?"
+
+Fixed-price projects have a Dispute Assistance Program. Before starting, you and the client agree on requirements, budget and milestones, and the money for each milestone is held in project funds.
+
+Project funds are released when the client approves the work. The client can request changes or ask you to approve a return of funds.
+
+If you do the work and the client refuses to pay, Upwork can help mediate. Only funds deposited for an active milestone are covered by Dispute Assistance.

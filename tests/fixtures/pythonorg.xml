@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Python.org Jobs Feed</title>
+    <link>https://www.python.org/jobs/</link>
+    <description>Python jobs from Python.org</description>
+    <atom:link href="https://www.python.org/jobs/feed/rss/" rel="self"/>
+    <language>en-us</language>
+    <item>
+      <title>Junior / Mid-level Python Developer, Pandalogic</title>
+      <link>https://www.python.org/jobs/8240/</link>
+      <description>Remote, United States
+&lt;p&gt;Pandalogic is hiring a Python developer for junior through mid-level work. The role is remote or hybrid. It is for someone who can write clear Python, follow a problem through an API or a data task. Base pay is $95,000-$140,000 a year.&lt;/p&gt;
+&lt;p&gt;Apply at: &lt;a href="https://pandalogic.example/careers"&gt;https://pandalogic.example/careers&lt;/a&gt;&lt;/p&gt;</description>
+      <guid>https://www.python.org/jobs/8240/</guid>
+    </item>
+    <item>
+      <title>Backend Engineer, Data Pipelines, Adanos Software GmbH</title>
+      <link>https://www.python.org/jobs/8239/</link>
+      <description>Berlin, Berlin, Germany
+&lt;p&gt;Own the Python backend pipeline that turns posts into one sentiment signal per ticker. Hybrid work in Berlin (flexible home office days).&lt;/p&gt;
+&lt;p&gt;Apply at: &lt;a href="https://adanos.example/careers"&gt;https://adanos.example/careers&lt;/a&gt;&lt;/p&gt;</description>
+      <guid>https://www.python.org/jobs/8239/</guid>
+    </item>
+    <item>
+      <title>Internet Measurement Researcher (Censorship &amp; Proxies), TGScope</title>
+      <link>https://www.python.org/jobs/8213/</link>
+      <description>Remote, Remote, North America, Europe
+&lt;p&gt;TGScope is looking for a researcher for a project-based contract of about two months, fully remote, paid by the hour.&lt;/p&gt;
+&lt;p&gt;Stack: Python (asyncio, aiohttp, asyncpg, cryptography), FastAPI, PostgreSQL, Docker.&lt;/p&gt;</description>
+      <guid>https://www.python.org/jobs/8213/</guid>
+    </item>
+    <item>
+      <title>Remote Python Game Developer (Panda3D, C++) - $50-120/hr Contract, Tulsi Talent Connect</title>
+      <link>https://www.python.org/jobs/8202/</link>
+      <description>Remote / Worldwide, Worldwide
+&lt;p&gt;Remote Python Game Developer (Panda3D) | Contract | $50-120/hr&lt;/p&gt;
+&lt;p&gt;Looking for experienced Panda3D developers for an AI training project.&lt;/p&gt;
+&lt;p&gt;Apply: &lt;a href="https://jobs.example/post/1"&gt;https://jobs.example/post/1&lt;/a&gt;
+Questions: &lt;a href="mailto:jobs@example.test"&gt;jobs@example.test&lt;/a&gt;&lt;/p&gt;</description>
+      <guid>https://www.python.org/jobs/8202/</guid>
+    </item>
+  </channel>
+</rss>

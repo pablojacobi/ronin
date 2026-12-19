@@ -1,0 +1,90 @@
+# Ejemplo de configuración de runtime. Cópialo como <config_dir>/ronin.yaml.
+mode: dry_run
+# Idioma de los textos del bot: es (por defecto) o en.
+ui_language: es
+model: claude-opus-5-5
+fallback_model: claude-sonnet-5-5
+timezone: America/Santiago
+# Búsquedas cada N minutos (mínimo 15). Sincroniza invitaciones antes de cada
+# búsqueda. Si se omite, usa 45; para volver a la lista `schedule`, decláralo
+# explícitamente en null.
+search_interval_minutes: 45
+# Franja horaria activa para search_interval_minutes, en la zona del dueño.
+active_hours: ["07:00", "23:30"]
+# Alternativa sin intervalo: horas fijas de búsqueda (e invitaciones antes).
+# schedule: ["09:00", "14:00", "19:00"]
+# Máximo de invitaciones nuevas a ingerir por corrida.
+invitations_max_new_per_tick: 5
+# Avisos cuando un cliente responde en Upwork. Solo lectura: nunca responde.
+client_replies:
+  enabled: true
+  # Cada cuántos minutos se revisan las salas (como máximo).
+  poll_minutes: 30
+  # Tope de salas revisadas por corrida.
+  max_rooms_per_tick: 10
+llm_timeout_seconds: 120
+research_timeout_seconds: 240
+# Modelo y esfuerzo por paso. Valores de effort: low|medium|high|xhigh|max.
+steps:
+  score:
+    model: claude-sonnet-5-5
+    effort: medium
+  draft:
+    model: claude-opus-5-5
+    effort: high
+  answer:
+    model: claude-opus-5-5
+    effort: high
+  research:
+    model: claude-sonnet-5-5
+    effort: medium
+# En Docker el binario se monta en /claude/claude; en el host usa "claude".
+claude_binary: claude
+proposal:
+  # En live, un job de Upwork con puntaje >= priority_min se envía solo.
+  # false lo deja en la tarjeta, para confirmar a mano.
+  auto_send: true
+  ai_line: >-
+    P.S. I use AI tools in my workflow, including to draft this note.
+    I review everything myself, and it's part of how I deliver fast.
+email:
+  # Enlaces propios que el correo puede incluir (como máximo dos por borrador).
+  # Cualquier otro enlace se quita del texto antes de validarlo. Reemplaza los
+  # ejemplos por tus URLs reales; nunca dejes datos personales aquí.
+  allowed_links:
+    - https://github.com/<user>
+    - https://<portfolio-domain>
+  # Días desde el envío para ofrecer UN seguimiento por Telegram si no hay
+  # respuesta. Se ofrece una sola vez y nunca se envía solo.
+  follow_up_days: 4
+  # Ventana extra: solo se ofrece si el envío cayó entre follow_up_days y
+  # follow_up_days + esta ventana, para no llenar de tarjetas los leads viejos
+  # en la primera corrida tras desplegar.
+  follow_up_window_days: 3
+# Freelancer.com lee su token de <config_dir>/freelancer.env (FREELANCER_TOKEN),
+# no de este YAML. Los bids solo se envían si sources.freelancer.bids_enabled
+# es true en searches.yaml; por defecto quedan como tarjeta.
+# Opcional: respaldo cuando Claude falla. Se intenta en orden; cada proveedor
+# solo ve leads de las fuentes listadas en sources. La clave se busca primero en
+# la variable de entorno nombrada en api_key_env y, si no está, en
+# <config_dir>/llm.env (archivo opcional, modo 600, mismo formato KEY=value que
+# claude.env). La clave nunca se escribe en este YAML.
+# research no usa respaldo.
+# llm_fallback:
+#   - name: hive
+#     base_url: https://api-cdn.thehive.ai/api/v3
+#     model: deepseek-ai/deepseek-v4.1-flash
+#     api_key_env: HIVE_API_KEY
+#     sources: [upwork, hn, wwr]  # de pago, con opt-out de entrenamiento
+#     # timeout_seconds: 120
+#   # No usable por ahora: el gateway rechaza llamadas de API con
+#   # FreeUsageLimitError (los modelos gratis solo funcionan dentro de la app
+#   # de OpenCode). Se deja como ejemplo de un proveedor restringido a hn/wwr.
+#   - name: opencode-free
+#     base_url: https://opencode.ai/zen/v1
+#     model: deepseek-v4.1-flash-free
+#     api_key_env: OPENCODE_API_KEY
+#     sources: [hn, wwr]  # el tier gratis nunca recibe datos de Upwork
+# Opcional: si falta, se obtiene con list_accounts.
+# upwork:
+#   org_uid: "..."

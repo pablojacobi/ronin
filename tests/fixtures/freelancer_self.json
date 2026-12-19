@@ -1,0 +1,8 @@
+{
+  "status": "success",
+  "result": {
+    "id": 9876543,
+    "username": "owner_dev",
+    "role": "freelancer"
+  }
+}
