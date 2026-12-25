@@ -8,40 +8,57 @@ from types import SimpleNamespace
 
 import pytest
 
-from ronin.config import DEFAULT_CONFIG_DIR, DEFAULT_DATA_DIR
+from ronin import telegram_bot
+from ronin.config import DEFAULT_CONFIG_DIR, DEFAULT_DATA_DIR, ConfigError
 from ronin.demo import (
     DEMO_MARKER,
     JOB_BILLING,
+    JOB_GUIDE,
     JOB_RAG,
+    JOB_RECORDS,
+    PLACEHOLDER_CHAT_ID,
     DemoError,
     DemoHttp,
     DemoLlm,
+    any_trade_jobs,
     assert_demo_fakes,
     build_demo_application,
     build_demo_settings,
     create_demo_service,
     guard_demo_dirs,
     make_demo_handler,
+    prepare_demo_dirs,
     push_demo_jobs,
     read_demo_chat_id,
     run_demo,
     synthetic_jobs,
 )
 from ronin.models import Lead
+from ronin.portals.upwork.ratelimit import LocalRateLimit
 from ronin.service import AlreadySent, LimitRefused, ServiceError, render_report
 from ronin.telegram_bot import TelegramNotifier, start_text
-from ronin.upwork.ratelimit import LocalRateLimit
 from tests.conftest import FakeNotifier, build_env
 
 CHAT_ID = 424242
 
 
+def _first_run(config_dir: Path, data_dir: Path) -> None:
+    """Los archivos del primer arranque, con el chat id ya escrito."""
+    config_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "telegram_token").write_text("123:demo-token", encoding="utf-8")
+    prepare_demo_dirs(config_dir, data_dir)
+    path = config_dir / "ronin.yaml"
+    text = path.read_text(encoding="utf-8")
+    assert str(PLACEHOLDER_CHAT_ID) in text
+    path.write_text(
+        text.replace(str(PLACEHOLDER_CHAT_ID), str(CHAT_ID)), encoding="utf-8"
+    )
+
+
 def _settings(tmp_path: Path):
     config_dir = tmp_path / "config"
     data_dir = tmp_path / "data"
-    config_dir.mkdir(parents=True, exist_ok=True)
-    (config_dir / "telegram_token").write_text("123:demo-token", encoding="utf-8")
-    build_demo_settings(config_dir, data_dir)
+    _first_run(config_dir, data_dir)
     (config_dir / "ronin.yaml").write_text(
         f"mode: live\ntelegram_chat_id: {CHAT_ID}\nproposal:\n  auto_send: false\n",
         encoding="utf-8",
@@ -52,6 +69,54 @@ def _settings(tmp_path: Path):
 def _service(tmp_path: Path):
     notifier = FakeNotifier()
     return notifier, create_demo_service(_settings(tmp_path), notifier=notifier)
+
+
+SOFTWARE = re.compile(
+    r"python|django|fastapi|postgres|stripe|chatbot|\brag\b|\btests?\b"
+    r"|\bbug\b|webhook|software",
+    re.IGNORECASE,
+)
+
+
+def test_the_first_demo_config_fits_any_trade(tmp_path: Path) -> None:
+    config_dir = tmp_path / "config"
+    _first_run(config_dir, tmp_path / "data")
+    settings = build_demo_settings(config_dir, tmp_path / "data")
+    service = create_demo_service(settings, notifier=FakeNotifier())
+    leads = asyncio.run(push_demo_jobs(service))
+    assert [lead.job_id for lead in leads] == [JOB_GUIDE, JOB_RECORDS]
+
+
+@pytest.mark.parametrize("extra", ["ui_language: en\n", "owner:\n  role: traducción\n"])
+def test_demo_for_any_trade_goes_from_card_to_confirm(tmp_path, extra) -> None:
+    settings = _settings(tmp_path)
+    path = settings.config_dir / "ronin.yaml"
+    path.write_text(path.read_text(encoding="utf-8") + extra, encoding="utf-8")
+    settings = build_demo_settings(settings.config_dir, settings.data_dir)
+    notifier = FakeNotifier()
+    service = create_demo_service(settings, notifier=notifier)
+
+    leads = asyncio.run(push_demo_jobs(service))
+    assert [lead.job_id for lead in leads] == [JOB_GUIDE, JOB_RECORDS]
+    for lead in leads:
+        assert lead.status == "carded"
+        prepared = asyncio.run(service.start_prepare(lead.id, 42))
+        if lead.job_id == JOB_RECORDS:
+            assert "How do you want to get paid?" in notifier.messages[-1]
+            prepared = asyncio.run(
+                service.prepare(lead.id, 42, payment_mode="by_milestone")
+            )
+        assert prepared.status == "preview_ready"
+        token = next(
+            data for _, data in notifier.buttons[-1][0] if data.startswith("confirm:")
+        ).split(":")[2]
+        sent = asyncio.run(service.confirm(lead.id, 42, preview_token=token))
+        assert sent.status == "sent"
+    asyncio.run(push_demo_jobs(service))
+    text = "\n".join(notifier.messages)
+    assert not SOFTWARE.search(text), SOFTWARE.search(text)
+    email = service.llm.draft_email("", any_trade_jobs()[0], {})
+    assert not SOFTWARE.search(email["body"])
 
 
 def test_guard_refuses_production_dirs(tmp_path: Path) -> None:
@@ -206,13 +271,10 @@ def test_demo_paged_searches_and_guard_use_the_demo_upwork(
 ) -> None:
     _notifier, service = _service(tmp_path)
 
-    search_rows = asyncio.run(
-        service._search_pages_rows("search", {"limit": 10}, 2, paced=False)
-    )
+    run = service._portal("upwork").search_run(manual=True)
+    search_rows = asyncio.run(run.read_pages("search", {"limit": 10}, 2))
     smart_rows = asyncio.run(
-        service._search_pages_rows(
-            "smart_search", {"limit": 10, "mode": "best_match"}, 2, paced=False
-        )
+        run.read_pages("smart_search", {"limit": 10, "mode": "best_match"}, 2)
     )
 
     expected_ids = {job["id"] for job in synthetic_jobs()}
@@ -551,6 +613,8 @@ def test_demo_reachable_texts_are_english(
     )
     asyncio.run(_handler_by_command(application, "estado").callback(update, context()))
     asyncio.run(_handler_by_command(application, "hn").callback(update, context()))
+    service.sources = {"hn": {"enabled": True}}
+    asyncio.run(_handler_by_command(application, "hn").callback(update, context()))
     asyncio.run(_handler_by_command(application, "buscar").callback(update, context()))
 
     message = update.effective_message
@@ -657,11 +721,59 @@ def test_read_demo_chat_id_hint_matches_the_first_run(tmp_path: Path) -> None:
         read_demo_chat_id(tmp_path)
 
 
+@pytest.mark.parametrize("language", ["es", "en"])
+def test_the_placeholder_chat_id_does_not_start(
+    tmp_path: Path, monkeypatch, language
+) -> None:
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    (config_dir / "telegram_token").write_text("123:demo-token", encoding="utf-8")
+    path = config_dir / "ronin.yaml"
+    monkeypatch.setattr(
+        telegram_bot, "poll", lambda *args: pytest.fail("el demo arrancó")
+    )
+    with pytest.raises(SystemExit) as first:
+        run_demo(config_dir, tmp_path / "data")
+    assert "still the example's (123456789)" in str(first.value)
+    # El archivo que hay que editar ya quedó creado.
+    text = path.read_text(encoding="utf-8")
+    path.write_text(
+        text.replace("ui_language: en", f"ui_language: {language}"), encoding="utf-8"
+    )
+    with pytest.raises(SystemExit) as again:
+        run_demo(config_dir, tmp_path / "data")
+    message = str(again.value)
+    assert ("todavía es el del ejemplo" in message) == (language == "es")
+    assert f"in {path}" in message or f"en {path}" in message
+    assert "`telegram_chat_id: <" in message and "`uv run ronin demo`" in message
+    assert "docs/setup.md" in message and "Your chat id" in message
+    assert "@" not in message
+
+
+@pytest.mark.parametrize("name", ["ronin.yaml", "searches.yaml", "rubric.yaml"])
+def test_a_broken_yaml_is_told_like_in_the_other_commands(
+    tmp_path: Path, monkeypatch, name
+) -> None:
+    config_dir, data_dir = tmp_path / "config", tmp_path / "data"
+    _first_run(config_dir, data_dir)
+    path = config_dir / name
+    path.write_text("a: [1\nb: 2\n", encoding="utf-8")
+    monkeypatch.setattr(
+        telegram_bot, "poll", lambda *args: pytest.fail("el demo arrancó")
+    )
+    with pytest.raises(SystemExit) as caught:
+        run_demo(config_dir, data_dir)
+    known = "YAML inválido en" if name == "ronin.yaml" else "invalid YAML in"
+    assert str(caught.value).startswith(f"{known} {path}: ")
+    if name == "ronin.yaml":
+        with pytest.raises(ConfigError):
+            read_demo_chat_id(config_dir)
+
+
 def test_fresh_config_dir_gets_the_demo_marker(tmp_path: Path) -> None:
     config_dir = tmp_path / "config"
     data_dir = tmp_path / "data"
-    config_dir.mkdir()
-    (config_dir / "telegram_token").write_text("123:demo-token", encoding="utf-8")
+    _first_run(config_dir, data_dir)
 
     settings = build_demo_settings(config_dir, data_dir)
 

@@ -1,0 +1,2656 @@
+{
+ "calls": {
+  "first": [
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7001"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7002"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7003"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10,
+      "cursor": "i7000"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7011"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7012"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10,
+      "cursor": "c1000"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1002"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1012"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1001"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1011"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "smart_search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "mode": "best_match",
+      "days_posted": 3,
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "5001"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "5002"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "closed jobs",
+      "sort": "recency",
+      "limit": 5
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2002"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2001"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "broken page",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 5,
+      "query": "without a name",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "3002"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "get_room",
+     "org_uid": "ORG",
+     "params": {
+      "proposal_id": "prop-9001"
+     }
+    }
+   ]
+  ],
+  "second": [
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7101"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7102"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7103"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10,
+      "cursor": "i7100"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7111"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7112"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10,
+      "cursor": "c1100"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1102"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1112"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1101"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1111"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "smart_search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "mode": "best_match",
+      "days_posted": 3,
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "5101"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "5102"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "closed jobs",
+      "sort": "recency",
+      "limit": 5
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2102"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2101"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 5,
+      "query": "without a name",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "3102"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "broken page",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "get_room",
+     "org_uid": "ORG",
+     "params": {
+      "proposal_id": "prop-9001"
+     }
+    }
+   ]
+  ],
+  "local limit": [
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7201"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7202"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7203"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10,
+      "cursor": "i7200"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7211"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7212"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10,
+      "cursor": "c1200"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1202"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1212"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1201"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1211"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "get_room",
+     "org_uid": "ORG",
+     "params": {
+      "proposal_id": "prop-9001"
+     }
+    }
+   ]
+  ],
+  "resume": [
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7301"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7302"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7303"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10,
+      "cursor": "i7300"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7311"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7312"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "smart_search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "mode": "best_match",
+      "days_posted": 3,
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "5301"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "5302"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "closed jobs",
+      "sort": "recency",
+      "limit": 5
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2302"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2301"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 5,
+      "query": "without a name",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "3302"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "broken page",
+      "limit": 10
+     }
+    }
+   ]
+  ],
+  "detail: rate limit": [
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7401"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7402"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7403"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10,
+      "cursor": "i7400"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7411"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7412"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7413"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10,
+      "cursor": "c1400"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1402"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "get_room",
+     "org_uid": "ORG",
+     "params": {
+      "proposal_id": "prop-9001"
+     }
+    }
+   ]
+  ],
+  "everything: rate limit": [
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "get_room",
+     "org_uid": "ORG",
+     "params": {
+      "proposal_id": "prop-9001"
+     }
+    }
+   ]
+  ],
+  "after rate limit": [
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7601"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7602"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7603"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10,
+      "cursor": "i7600"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7611"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7612"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10,
+      "cursor": "c1600"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1602"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1612"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1601"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1611"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "smart_search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "mode": "best_match",
+      "days_posted": 3,
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "5601"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "5602"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "closed jobs",
+      "sort": "recency",
+      "limit": 5
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2602"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2601"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 5,
+      "query": "without a name",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "3602"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "broken page",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "get_room",
+     "org_uid": "ORG",
+     "params": {
+      "proposal_id": "prop-9001"
+     }
+    }
+   ]
+  ],
+  "detail: server error": [
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7701"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7702"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7703"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10,
+      "cursor": "i7700"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7711"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7712"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7713"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10,
+      "cursor": "c1700"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1702"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1712"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1701"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1711"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "smart_search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "mode": "best_match",
+      "days_posted": 3,
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "5701"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "5702"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "closed jobs",
+      "sort": "recency",
+      "limit": 5
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2702"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2701"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 5,
+      "query": "without a name",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "3702"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "broken page",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "get_room",
+     "org_uid": "ORG",
+     "params": {
+      "proposal_id": "prop-9001"
+     }
+    }
+   ]
+  ],
+  "everything: server error": [
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "smart_search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "mode": "best_match",
+      "days_posted": 3,
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "5801"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "5802"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "closed jobs",
+      "sort": "recency",
+      "limit": 5
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 5,
+      "query": "without a name",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "broken page",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "get_room",
+     "org_uid": "ORG",
+     "params": {
+      "proposal_id": "prop-9001"
+     }
+    }
+   ]
+  ],
+  "after server error": [
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7901"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7902"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7903"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10,
+      "cursor": "i7900"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7911"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "7912"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "smart_search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "mode": "best_match",
+      "days_posted": 3,
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "5901"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "5902"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10,
+      "cursor": "c1900"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1902"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1912"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1901"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "1911"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "closed jobs",
+      "sort": "recency",
+      "limit": 5
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2902"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2901"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "broken page",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 5,
+      "query": "without a name",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "3902"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "get_room",
+     "org_uid": "ORG",
+     "params": {
+      "proposal_id": "prop-9001"
+     }
+    }
+   ]
+  ],
+  "detail: session": [
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "8001"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "8002"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "8003"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10,
+      "cursor": "i8000"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "8011"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "8012"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "8013"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10,
+      "cursor": "c2000"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2012"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "get_room",
+     "org_uid": "ORG",
+     "params": {
+      "proposal_id": "prop-9001"
+     }
+    }
+   ]
+  ],
+  "everything: session": [
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "get_room",
+     "org_uid": "ORG",
+     "params": {
+      "proposal_id": "prop-9001"
+     }
+    }
+   ]
+  ],
+  "after session": [
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "8201"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "8202"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "8203"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "invitations",
+     "org_uid": "ORG",
+     "params": {
+      "status": "pending",
+      "limit": 10,
+      "cursor": "i8200"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "8211"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "8212"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10,
+      "cursor": "c2200"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2202"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2212"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2201"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2211"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "smart_search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "mode": "best_match",
+      "days_posted": 3,
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "6201"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "6202"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "closed jobs",
+      "sort": "recency",
+      "limit": 5
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "3202"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "3201"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 5,
+      "query": "without a name",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "4202"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "broken page",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "get_room",
+     "org_uid": "ORG",
+     "params": {
+      "proposal_id": "prop-9001"
+     }
+    }
+   ]
+  ],
+  "maintenance": [
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "list",
+     "org_uid": "ORG",
+     "params": {
+      "status": "Accepted",
+      "limit": 10,
+      "sort_field": "MODIFIEDDATETIME",
+      "sort_order": "DESC"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "list",
+     "org_uid": "ORG",
+     "params": {
+      "status": "Activated",
+      "limit": 10,
+      "sort_field": "MODIFIEDDATETIME",
+      "sort_order": "DESC"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "list",
+     "org_uid": "ORG",
+     "params": {
+      "status": "Pending",
+      "limit": 10,
+      "sort_field": "MODIFIEDDATETIME",
+      "sort_order": "DESC"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "list",
+     "org_uid": "ORG",
+     "params": {
+      "status": "Offered",
+      "limit": 10,
+      "sort_field": "MODIFIEDDATETIME",
+      "sort_order": "DESC"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "list",
+     "org_uid": "ORG",
+     "params": {
+      "status": "Hired",
+      "limit": 10,
+      "sort_field": "MODIFIEDDATETIME",
+      "sort_order": "DESC"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "list",
+     "org_uid": "ORG",
+     "params": {
+      "status": "Declined",
+      "limit": 10,
+      "sort_field": "MODIFIEDDATETIME",
+      "sort_order": "DESC"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "list",
+     "org_uid": "ORG",
+     "params": {
+      "status": "Withdrawn",
+      "limit": 10,
+      "sort_field": "MODIFIEDDATETIME",
+      "sort_order": "DESC"
+     }
+    }
+   ],
+   [
+    "list_freelancer_proposals",
+    {
+     "action": "list",
+     "org_uid": "ORG",
+     "params": {
+      "status": "Archived",
+      "limit": 10,
+      "sort_field": "MODIFIEDDATETIME",
+      "sort_order": "DESC"
+     }
+    }
+   ]
+  ],
+  "buscar": [
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "python api",
+      "limit": 10,
+      "cursor": "c2400"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2402"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2412"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2401"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "2411"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "smart_search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "mode": "best_match",
+      "days_posted": 3,
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "6401"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "6402"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "closed jobs",
+      "sort": "recency",
+      "limit": 5
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "3402"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "3401"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 5,
+      "query": "without a name",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "4402"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "broken page",
+      "limit": 10
+     }
+    }
+   ]
+  ],
+  "buscar text": [
+   [
+    "find_jobs",
+    {
+     "action": "search",
+     "org_uid": "ORG",
+     "params": {
+      "verified_payment_only": true,
+      "proposals_max": 30,
+      "query": "free text",
+      "limit": 10
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "5502"
+     }
+    }
+   ],
+   [
+    "find_jobs",
+    {
+     "action": "get",
+     "org_uid": "ORG",
+     "params": {
+      "id": "5501"
+     }
+    }
+   ]
+  ]
+ },
+ "notices": {
+  "first": [],
+  "second": [],
+  "local limit": [
+   "Upwork en pausa hasta HH:MM por cuota local de búsquedas"
+  ],
+  "resume": [],
+  "detail: rate limit": [],
+  "everything: rate limit": [],
+  "after rate limit": [],
+  "detail: server error": [],
+  "everything: server error": [],
+  "after server error": [],
+  "detail: session": [
+   "La sesión de Upwork venció y no se pudo renovar sola. Hay que volver a iniciar sesión con `uv run ronin login upwork`. Mientras tanto no busco ni envío nada en Upwork."
+  ],
+  "everything: session": [
+   "La sesión de Upwork venció y no se pudo renovar sola. Hay que volver a iniciar sesión con `uv run ronin login upwork`. Mientras tanto no busco ni envío nada en Upwork."
+  ],
+  "after session": [],
+  "maintenance": [],
+  "buscar": [],
+  "buscar text": []
+ }
+}

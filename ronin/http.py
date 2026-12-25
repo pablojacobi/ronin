@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import httpx
 
+from .errors import BilingualError
+
 USER_AGENT = "Ronin/0.1 (personal job alerts)"
 TIMEOUT_SECONDS = 20.0
 MAX_BYTES = 8 * 1024 * 1024
 
 
-class HttpError(RuntimeError):
+class HttpError(BilingualError):
     pass
 
 
@@ -45,7 +47,10 @@ class Http:
             async for chunk in response.aiter_bytes():
                 total += len(chunk)
                 if total > self.max_bytes:
-                    raise HttpError(f"respuesta mayor a {self.max_bytes} bytes")
+                    raise HttpError(
+                        f"respuesta mayor a {self.max_bytes} bytes",
+                        f"response larger than {self.max_bytes} bytes",
+                    )
                 chunks.append(chunk)
             encoding = response.encoding or "utf-8"
             return b"".join(chunks).decode(encoding, errors="replace")
@@ -59,10 +64,14 @@ class Http:
                     return await self._fetch(client, url)
                 except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
                     raise HttpError(
-                        f"no se pudo conectar: {type(exc).__name__}"
+                        f"no se pudo conectar: {type(exc).__name__}",
+                        f"could not connect: {type(exc).__name__}",
                     ) from exc
             except httpx.HTTPError as exc:
-                raise HttpError(f"error HTTP: {type(exc).__name__}") from exc
+                raise HttpError(
+                    f"error HTTP: {type(exc).__name__}",
+                    f"HTTP error: {type(exc).__name__}",
+                ) from exc
 
 
 __all__ = ["Http", "HttpError", "MAX_BYTES", "TIMEOUT_SECONDS", "USER_AGENT"]

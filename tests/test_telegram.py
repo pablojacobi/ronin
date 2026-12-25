@@ -8,19 +8,24 @@ import pytest
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import BadRequest, NetworkError, TimedOut
 
+from ronin.portals.registry import builtin_registry
 from ronin.service import LimitRefused
 from ronin.telegram_bot import build_application
-from tests.conftest import build_env, job_raw, make_settings
+from tests.conftest import build_env, job_raw, make_settings, owner_notice
 
 OWNER = 123
 OTHER = 999
 
 
 class StubService:
+    send_in_progress = False
+
     def __init__(self) -> None:
+        self.portals = builtin_registry()
         self.calls: list[str] = []
         self.last_search_summary: str | None = None
         self.search_worth_telling = False
+        self.last_search_note: str | None = None
         self.search_in_progress = False
         self.latest_lead_id: int | None = 9
 
@@ -37,13 +42,22 @@ class StubService:
     async def run_searches_if_idle(self, **kwargs) -> None:
         await self.run_searches(**kwargs)
 
+    def search_retry_wait(self) -> float | None:
+        return None
+
     async def redeliver_cards(self, **kwargs) -> list:
         self.calls.append("redeliver_cards")
         return []
 
+    async def notify_waiting_jobs(self) -> None:
+        pass
+
     async def poll_client_replies(self, **kwargs) -> int:
         self.calls.append("poll_client_replies")
         return 0
+
+    def check_source(self, name: str) -> dict:
+        return {"enabled": True}
 
     async def run_source_now(self, name: str) -> list:
         self.calls.append(f"run_source_now:{name}")
@@ -99,11 +113,14 @@ class StubService:
     async def cancel(self, lead_id: int) -> None:
         self._hit("cancel")
 
-    async def notify_auth_once(self) -> None:
-        self._hit("notify_auth_once")
+    async def notify_portal_problem(self, exc, *, always: bool = False) -> None:
+        self._hit(owner_notice(exc))
 
-    async def notify_org_uid_once(self) -> None:
-        self._hit("notify_org_uid_once")
+    def link_labels(self) -> list[str]:
+        return ["Upwork"]
+
+    async def tell_switch_problems(self) -> None:
+        return None
 
     async def recover_sending(self) -> None:
         self._hit("recover_sending")
@@ -755,6 +772,26 @@ async def test_double_discard_callback_has_no_unexpected_error(
     assert all("Error inesperado" not in text for text in sent)
 
 
+async def test_discarding_a_protected_lead_says_why(tmp_path, monkeypatch) -> None:
+    from ronin import telegram_bot
+
+    application, _service = _app(tmp_path, DiscardService(["protected"]))
+    sent: list[str] = []
+    edits: list[dict] = []
+
+    async def fake_send(self, text: str, buttons=None) -> None:
+        sent.append(text)
+
+    async def edit(**kwargs) -> None:
+        edits.append(kwargs)
+
+    monkeypatch.setattr(telegram_bot.TelegramNotifier, "send", fake_send)
+    await _callback(application).callback(_discard_update(edit), _context(application))
+
+    assert sent == [telegram_bot._DISCARD_PROTECTED]
+    assert edits == []
+
+
 async def test_discard_protected_lead_does_not_say_discarded(
     tmp_path, monkeypatch
 ) -> None:
@@ -979,7 +1016,7 @@ async def test_confirm_sends_one_message_and_clears_the_preview_keyboard(
     }
     env.mcp.responses[("confirm_preview", "confirm")] = {"ok": True}
     lead = await env.service.ingest_job(
-        job_raw(job_type="hourly", budget="$45.00-$60.00/hr")
+        job_raw(job_type="hourly", budget="$45.00-$60.00/hr"), source="upwork"
     )
     application, service = _app(tmp_path, env.service)
     sent: list[tuple[str, object]] = []
@@ -1026,8 +1063,16 @@ class StatusService(StubService):
 @pytest.mark.parametrize(
     "ui_language,expected",
     [
-        ("es", "Ese envío ya está en curso o terminado."),
-        ("en", "That send is already in progress or finished."),
+        (
+            "es",
+            "No sé si ese envío salió. Revísalo y dímelo con "
+            "/resultado 3 enviado o no_enviado.",
+        ),
+        (
+            "en",
+            "I do not know whether that send went out. Check and tell me with "
+            "/resultado 3 sent or not_sent.",
+        ),
     ],
 )
 async def test_confirm_unknown_send_answers_once_without_confirming(

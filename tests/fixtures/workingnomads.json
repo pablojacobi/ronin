@@ -1,9 +1,9 @@
 [
   {
     "title": "Senior Python Developer",
-    "company_name": "TalentBridge",
+    "company_name": "Example Crew",
     "category_name": "Development",
-    "description": "<p>We are a talent agency placing engineers. Contract: most roles are contract engagements with US clients.</p>",
+    "description": "<p>Example Crew matches programmers with museums. Contract: each match is a contract of three to six months.</p>",
     "tags": "python, fastapi, postgres",
     "location": "Europe/LatAm/APAC",
     "url": "https://www.workingnomads.com/job/go/201/?utm_source=feed",
@@ -11,9 +11,9 @@
   },
   {
     "title": "Senior React Developer",
-    "company_name": "TalentBridge",
+    "company_name": "Example Crew",
     "category_name": "Development",
-    "description": "<p>One-time contracting process to join our network of freelance engineers.</p>",
+    "description": "<p>Contracting work on the ticket desk of a museum network, one screen at a time.</p>",
     "tags": "react, typescript",
     "location": "Europe/LatAm/APAC",
     "url": "https://www.workingnomads.com/job/go/202/",
@@ -21,9 +21,9 @@
   },
   {
     "title": "DevOps Engineer",
-    "company_name": "TalentBridge",
+    "company_name": "Example Crew",
     "category_name": "Development",
-    "description": "<p>Contract: most roles are contract engagements. We place DevOps talent.</p>",
+    "description": "<p>Contract: keep the servers of six small museums patched and backed up.</p>",
     "tags": "devops, aws, kubernetes",
     "location": "Europe/LatAm/APAC",
     "url": "https://www.workingnomads.com/job/go/203/",

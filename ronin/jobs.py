@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from datetime import UTC, datetime
 from typing import Any
@@ -16,6 +17,8 @@ INTERNAL_KEYS = (
     "hourly_max",
     "published_at",
     "proposals_tier",
+    "total_hired",
+    "persons_to_hire",
     "connects_cost",
     "applied",
     "can_apply",
@@ -45,9 +48,10 @@ def _as_float(value: Any) -> float | None:
     if value is None or isinstance(value, bool):
         return None
     try:
-        return float(value)
-    except (TypeError, ValueError):
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
         return None
+    return number if math.isfinite(number) else None
 
 
 def _as_int(value: Any) -> int | None:
@@ -100,13 +104,7 @@ _NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 
 def _numbers(text: str) -> list[float]:
-    values: list[float] = []
-    for match in _NUMBER_RE.findall(text):
-        try:
-            values.append(float(match.replace(",", "")))
-        except ValueError:
-            continue
-    return values
+    return [float(match.replace(",", "")) for match in _NUMBER_RE.findall(text)]
 
 
 def parse_budget(
@@ -147,6 +145,41 @@ def _screening_questions(value: Any) -> list[str]:
     return questions
 
 
+def _job_activity(row: dict) -> dict:
+    activity = row.get("job_activity")
+    return activity if isinstance(activity, dict) else {}
+
+
+def _total_hired(activity: dict) -> int | None:
+    for key in ("total_hired", "totalHired"):
+        if key in activity:
+            return _as_int(activity[key])
+    return None
+
+
+def _openings(value: Any) -> int | None:
+    """Un número de vacantes no positivo no dice nada; se trata como ausente."""
+    number = _as_int(value)
+    return number if number is not None and number > 0 else None
+
+
+def is_job_filled(total_hired: Any, persons_to_hire: Any) -> bool:
+    """Un anuncio está lleno cuando conocemos sus vacantes y ya se cubrieron."""
+    hired = _as_int(total_hired)
+    if hired is None:
+        return False
+    openings = _openings(persons_to_hire)
+    return openings is not None and hired >= openings
+
+
+def has_unknown_openings(total_hired: Any, persons_to_hire: Any) -> bool:
+    """Ya contrató a alguien, pero el número de vacantes no está disponible."""
+    hired = _as_int(total_hired)
+    if hired is None or hired < 1:
+        return False
+    return _openings(persons_to_hire) is None
+
+
 def _client_record(value: Any) -> dict:
     return value if isinstance(value, dict) else {}
 
@@ -170,6 +203,7 @@ def parse_search(row: dict) -> dict:
         row.get("published_date") or row.get("created_date") or row.get("created_at")
     )
     skills = row.get("skills")
+    activity = _job_activity(row)
     return {
         "job_id": str(row.get("id") or row.get("job_id") or ""),
         "title": str(row.get("title") or ""),
@@ -180,6 +214,8 @@ def parse_search(row: dict) -> dict:
         "hourly_max": hourly_max,
         "published_at": published,
         "proposals_tier": row.get("proposals_tier"),
+        "total_hired": _total_hired(activity),
+        "persons_to_hire": _openings(row.get("freelancers_to_hire")),
         "connects_cost": _as_int(row.get("connects_cost") or row.get("connect_price")),
         "applied": _as_bool(row.get("applied")),
         "can_apply": _as_bool(row.get("can_apply")),
@@ -296,6 +332,14 @@ def parse_get(detail: dict) -> dict:
             mapped[target] = (
                 _as_int(detail[key]) if target == "connects_cost" else detail[key]
             )
+    activity = _deep(posting, "activityStat", "jobActivity")
+    if isinstance(activity, dict):
+        hired = _total_hired(activity)
+        if hired is not None:
+            mapped["total_hired"] = hired
+    persons = _openings(terms.get("personsToHire"))
+    if persons is not None:
+        mapped["persons_to_hire"] = persons
     for key in ("applied", "can_apply"):
         value = _as_bool(detail.get(key))
         if value is not None:
@@ -326,6 +370,16 @@ def normalize_job(raw: dict) -> dict:
     return merge_job(parse_search(raw), parse_get(raw))
 
 
+def has_job_payload(raw: Any) -> bool:
+    """Indica si el payload trae un posting de get o un job plano de search."""
+    if not isinstance(raw, dict):
+        return False
+    posting = _deep(raw, "data", "marketplaceJobPosting")
+    if isinstance(posting, dict):
+        return True
+    return bool(raw.get("id") or raw.get("job_id"))
+
+
 def proposal_lower_bound(tier: Any) -> int | None:
     """Cota inferior de propuestas de un tier como «Less than 5» o «20 to 50»."""
     if isinstance(tier, int):
@@ -342,3 +396,72 @@ def proposal_lower_bound(tier: Any) -> int | None:
     if not numbers:
         return None
     return int(min(numbers))
+
+
+_COUNT = r"(\d{1,3}(?:,\d{3})+|\d+)"
+_COUNT_UNIT = r"(?:\s+(?:proposals?|bids?|applicants?))?"
+_COUNT_EXACT = re.compile(rf"{_COUNT}(?:\.0)?{_COUNT_UNIT}")
+_COUNT_BELOW = re.compile(rf"(?:less than|fewer than|under)\s+{_COUNT}{_COUNT_UNIT}")
+_COUNT_FROM = re.compile(
+    rf"(?:{_COUNT}\s*\+|(?:at least|more than|over)\s+{_COUNT}){_COUNT_UNIT}"
+)
+_COUNT_BETWEEN = re.compile(rf"{_COUNT}\s*(?:to|-|–)\s*{_COUNT}{_COUNT_UNIT}")
+
+
+def stated_range(value: Any) -> tuple[int, int | None] | None:
+    """Entre qué números está una cuenta tal como la da el portal.
+
+    Más estricta que `proposal_lower_bound`: lo que no se entiende entero (-1,
+    «1.5k», «under review», True) es None, nunca una cuenta baja. El segundo
+    número es None si no hay tope («20+»).
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    text = str(value).strip().lower()
+
+    def number(digits: str) -> int:
+        return int(digits.replace(",", ""))
+
+    if len(text) > 40:
+        return None
+    if match := _COUNT_EXACT.fullmatch(text):
+        return number(match[1]), number(match[1])
+    if match := _COUNT_FROM.fullmatch(text):
+        return number(match[1] or match[2]), None
+    if match := _COUNT_BELOW.fullmatch(text):
+        top = number(match[1])
+        return (0, top - 1) if top > 0 else None
+    if match := _COUNT_BETWEEN.fullmatch(text):
+        low, high = number(match[1]), number(match[2])
+        return (low, high) if low <= high else None
+    return None
+
+
+def is_stated(value: Any) -> bool:
+    """False si el portal no dijo nada; True aunque lo que dijo no se entienda."""
+    return value is not None and not (isinstance(value, str) and not value.strip())
+
+
+def stated_counts(raw: dict) -> dict[str, Any]:
+    """Las cuentas del anuncio antes de `normalize_job`, que pierde las raras."""
+
+    def plain(value: Any) -> Any:
+        return value if isinstance(value, (bool, int)) else str(value)[:60]
+
+    counts: dict[str, Any] = {}
+    if is_stated(raw.get("bid_count")):
+        counts["bid_count"] = plain(raw["bid_count"])
+    posting = _deep(raw, "data", "marketplaceJobPosting")
+    hired = [
+        activity[key]
+        for activity in (
+            _job_activity(raw),
+            _deep(posting, "activityStat", "jobActivity"),
+        )
+        if isinstance(activity, dict)
+        for key in ("total_hired", "totalHired")
+        if is_stated(activity.get(key))
+    ]
+    if hired:
+        counts["total_hired"] = [plain(value) for value in hired]
+    return counts

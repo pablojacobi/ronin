@@ -7,14 +7,8 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+.coverage
+.coverage.*
 
-*.env
-*.sqlite*
-*.key
-*oauth*.json
-*.log
-*.bak*
-.DS_Store
-profile.md
-!config/demo/profile.md
-portfolio.yaml
+# Answers for `ronin setup --answers`
+answers.local.yaml

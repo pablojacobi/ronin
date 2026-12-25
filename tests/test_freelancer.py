@@ -1,15 +1,23 @@
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpcore
 import httpx
 import pytest
 
 from ronin.config import Rubric, load_sources
-from ronin.freelancer import (
+from ronin.http import Http
+from ronin.jobs import normalize_job
+from ronin.models import Lead
+from ronin.portals.base import PortalRejected
+from ronin.portals.freelancer.client import (
     BIDS_URL,
     MAX_BID_DESCRIPTION,
     MILESTONE_PERCENTAGE,
@@ -25,8 +33,8 @@ from ronin.freelancer import (
     parse_projects,
     project_rejection,
 )
-from ronin.http import Http
-from ronin.jobs import normalize_job
+from ronin.portals.freelancer.portal import Freelancer
+from ronin.portals.registry import load_secrets
 from ronin.service import LimitRefused, ServiceError
 from ronin.telegram_bot import build_application
 from tests.conftest import REPO, build_env, make_settings, score_payload
@@ -39,10 +47,9 @@ def _fixture(name: str) -> dict:
 
 
 def _write_token(settings, token: str = "fln-secret-token-xyz") -> None:
-    settings.freelancer_env_path.write_text(
-        f"FREELANCER_TOKEN={token}\n", encoding="utf-8"
-    )
-    settings.freelancer_env_path.chmod(0o600)
+    path = settings.config_dir / "freelancer.env"
+    path.write_text(f"FREELANCER_TOKEN={token}\n", encoding="utf-8")
+    path.chmod(0o600)
 
 
 def _freelancer_raw(
@@ -80,6 +87,14 @@ def test_parse_projects_fixture_filters_and_maps() -> None:
     payload = _fixture("freelancer_projects.json")
     jobs = parse_projects(payload)
     assert [job["id"] for job in jobs] == ["40872001", "40872002"]
+    # Cada proyecto descartado cae por un solo motivo.
+    assert [project_rejection(p) for p in payload["result"]["projects"]] == [
+        None,
+        None,
+        "presupuesto máximo 250 < 500 USD",
+        "180 bids > 40",
+        "moneda INR distinta de USD",
+    ]
 
     fixed = normalize_job(jobs[0])
     assert fixed["job_type"] == "fixed"
@@ -294,7 +309,7 @@ async def test_freelancer_post_never_retries_on_ambiguous_or_api_error() -> None
 
 def _score(*, priority: bool = True, estimated_hours: float = 20) -> dict:
     if priority:
-        data = score_payload(autonomy=30, fit=20, recurring=5, spanish=5)
+        data = score_payload(autonomy=30, fit=20, recurring=5)
     else:
         data = score_payload(autonomy=20, fit=20)
     data["estimated_hours"] = estimated_hours
@@ -333,6 +348,54 @@ async def test_bids_disabled_sends_card_not_bid(tmp_path) -> None:
     assert prepared.status == "carded"
     assert "apagados" in env.notifier.messages[-1].lower()
     assert post_calls == []
+
+
+@pytest.mark.parametrize(
+    ("language", "mode", "expected"),
+    [
+        (
+            "es",
+            "live",
+            "Para prender el envío, pon `sources.freelancer.bids_enabled: true` en "
+            "searches.yaml y FREELANCER_TOKEN en freelancer.env (modo 600), y "
+            "reinicia Ronin.",
+        ),
+        (
+            "es",
+            "dry_run",
+            "Para prender el envío, pon `sources.freelancer.bids_enabled: true` en "
+            "searches.yaml, `mode: live` en ronin.yaml y FREELANCER_TOKEN en "
+            "freelancer.env (modo 600), y reinicia Ronin.",
+        ),
+        (
+            "en",
+            "live",
+            "To turn sending on, set `sources.freelancer.bids_enabled: true` in "
+            "searches.yaml and FREELANCER_TOKEN in freelancer.env (mode 600), and "
+            "restart Ronin.",
+        ),
+        (
+            "en",
+            "dry_run",
+            "To turn sending on, set `sources.freelancer.bids_enabled: true` in "
+            "searches.yaml, `mode: live` in ronin.yaml and FREELANCER_TOKEN in "
+            "freelancer.env (mode 600), and restart Ronin.",
+        ),
+    ],
+)
+def test_how_to_turn_sending_on(tmp_path, language, mode, expected) -> None:
+    env = build_env(tmp_path, mode=mode)
+    env.settings.ui_language = language
+    assert env.service._turn_on_text(Freelancer.info) == expected
+
+
+def test_how_to_turn_sending_on_without_a_token(tmp_path) -> None:
+    env = build_env(tmp_path, mode="live")
+    env.settings.ui_language = "en"
+    assert env.service._turn_on_text(replace(Freelancer.info, secrets=())) == (
+        "To turn sending on, set `sources.freelancer.bids_enabled: true` in "
+        "searches.yaml, and restart Ronin."
+    )
 
 
 async def test_missing_token_refuses_send_clearly(tmp_path) -> None:
@@ -394,7 +457,8 @@ async def test_live_auto_send_places_bid_caches_bidder_and_notifies(tmp_path) ->
         "amount": 900,
         "period_days": 3,
     }
-    assert env.db.get_kv("freelancer_bidder_id") == "9876543"
+    assert env.db.get_kv("portal:freelancer:bidder_id") == "9876543"
+    assert env.db.get_kv("freelancer_bidder_id") is None
     assert len(requests_made) == 2
     assert requests_made[0] == ("GET", "self", None)
     post_body = requests_made[1][2]
@@ -523,7 +587,7 @@ async def test_recover_sending_freelancer_does_not_call_upwork(tmp_path) -> None
 
 
 def test_config_and_telegram_freelancer_wiring(tmp_path) -> None:
-    sources = load_sources(REPO / "config" / "searches.yaml")
+    sources = load_sources(REPO / "examples" / "searches" / "software.yaml")
     fln = sources["freelancer"]
     assert fln["enabled"] is True
     assert fln["bids_enabled"] is False
@@ -531,9 +595,11 @@ def test_config_and_telegram_freelancer_wiring(tmp_path) -> None:
     assert fln["bids_per_month"] == 6
 
     settings = make_settings(tmp_path)
-    assert settings.load_freelancer_token() is None
+    assert load_secrets(Freelancer.info, settings.config_dir) == {}
     _write_token(settings, "abc-123")
-    assert settings.load_freelancer_token() == "abc-123"
+    assert load_secrets(Freelancer.info, settings.config_dir) == {
+        "FREELANCER_TOKEN": "abc-123"
+    }
 
     settings.telegram_bot_token = "123456:test"
     settings.telegram_chat_id = 123
@@ -545,3 +611,263 @@ def test_config_and_telegram_freelancer_wiring(tmp_path) -> None:
         for cmd in (getattr(handler, "commands", None) or ())
     }
     assert "freelancer" in commands
+
+
+# ----------------------------------------------------------------------
+# Un lead guardado por la versión anterior
+# ----------------------------------------------------------------------
+STORED_PREVIEW = {
+    "freelancer": True,
+    "amount": 500,
+    "period_days": 7,
+    "description": "Hola, puedo entregar esto con Python y FastAPI.",
+    "url": "https://www.freelancer.com/projects/python/FastAPI-Backend",
+    "dry_run": False,
+}
+
+
+def _stored_env(tmp_path, answer):
+    """Un lead en `preview_ready` escrito en la base como lo dejaba antes."""
+    env = build_env(tmp_path, mode="live")
+    env.service.sources["freelancer"] = {"enabled": True, "bids_enabled": True}
+    _write_token(env.settings)
+    env.db.set_kv("freelancer_bidder_id", "9876543")
+    lead = env.db.add_lead(
+        Lead(
+            id=None,
+            source="freelancer",
+            job_id="40872001",
+            title="FastAPI backend",
+            url=STORED_PREVIEW["url"],
+            cover_letter=STORED_PREVIEW["description"],
+            charged_amount=500,
+        )
+    )
+    env.db.connection.execute(
+        "UPDATE leads SET status='preview_ready', preview_json=? WHERE id=?",
+        (json.dumps(STORED_PREVIEW), lead.id),
+    )
+    env.db.connection.commit()
+    requests: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append((request.method, request.content.decode("utf-8")))
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    env.service.http = Http(transport=httpx.MockTransport(handler))
+    return env, env.db.get_lead(lead.id), requests
+
+
+async def test_stored_preview_is_shown_and_confirmed(tmp_path) -> None:
+    answer = httpx.Response(200, json={"status": "success", "result": {"id": 5}})
+    env, lead, requests = _stored_env(tmp_path, answer)
+    assert lead.preview == STORED_PREVIEW
+    assert env.service.render_preview(lead).splitlines() == [
+        "Bid para Freelancer: FastAPI backend",
+        "Monto: 500 USD",
+        "Plazo: 7 días",
+        "Hito inicial: 100%",
+        STORED_PREVIEW["url"],
+        "",
+        STORED_PREVIEW["description"],
+    ]
+
+    sent = await env.service.confirm(lead.id, 1)
+
+    assert sent.status == "sent"
+    # El id de usuario guardado sin prefijo se lee; no se vuelve a pedir.
+    assert [method for method, _ in requests] == ["POST"]
+    body = json.loads(requests[0][1])
+    assert (body["bidder_id"], body["amount"], body["period"]) == (9876543, 500.0, 7)
+    stored = env.db.get_lead(lead.id)
+    key = hashlib.sha256(b"freelancer:40872001:500:7").hexdigest()
+    assert stored.idempotency_key == key
+    assert stored.meta["freelancer_bid"]["id"] == 5
+    assert env.notifier.messages[-1] == "Bid enviado a Freelancer (id 5)."
+
+
+async def test_stored_preview_without_amount_uses_the_lead(tmp_path) -> None:
+    answer = httpx.Response(200, json={"status": "success", "result": {"id": 5}})
+    env, lead, requests = _stored_env(tmp_path, answer)
+    lead.preview = {"freelancer": True, "period_days": 4}
+    env.db.update_lead(lead)
+    assert "Monto" not in env.service.render_preview(lead)
+    await env.service.confirm(lead.id, 1)
+    body = json.loads(requests[0][1])
+    assert (body["amount"], body["period"]) == (500.0, 4)
+
+
+@pytest.mark.parametrize(
+    ("answer", "status"),
+    [
+        (httpx.ReadTimeout("timeout"), "send_unknown"),
+        (httpx.InvalidURL("fuera de TransportError"), "send_unknown"),
+        (httpx.Response(502, text="caído"), "send_unknown"),
+        (httpx.Response(200, text="no es json"), "send_unknown"),
+        (httpx.Response(200, json=["lista"]), "send_unknown"),
+        (httpx.Response(401, json={"message": "no"}), "failed"),
+        (httpx.Response(400, json={"status": "error", "message": "no"}), "failed"),
+        (httpx.Response(429, json={"status": "error", "message": "no"}), "failed"),
+    ],
+)
+async def test_state_of_each_place_bid_answer(tmp_path, caplog, answer, status) -> None:
+    env, lead, requests = _stored_env(tmp_path, answer)
+    result = await env.service.confirm(lead.id, 1)
+    assert result.status == status
+    await env.service.confirm(lead.id, 1)
+    assert len(requests) == 1
+    stored = env.db.get_lead(lead.id)
+    assert stored.status == status
+    shown = caplog.text + stored.last_error + "".join(env.notifier.messages)
+    assert "fln-secret-token-xyz" not in shown
+    assert STORED_PREVIEW["description"] not in shown
+
+
+async def test_cancelled_bid_is_never_retried(tmp_path) -> None:
+    env, lead, requests = _stored_env(tmp_path, asyncio.CancelledError())
+    await env.service.confirm(lead.id, 1)
+    assert env.db.get_lead(lead.id).status == "send_unknown"
+    await env.service.confirm(lead.id, 1)
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("answer", "status", "text"),
+    [
+        (
+            httpx.Response(401, json={"message": "no"}),
+            "failed",
+            "Freelancer rechazó el token; revisa FREELANCER_TOKEN. No se envió nada.",
+        ),
+        (
+            httpx.Response(200, text="no es json"),
+            "failed",
+            "No pude consultar tu usuario en Freelancer: ",
+        ),
+        (
+            httpx.ReadTimeout("timeout"),
+            "failed",
+            "No pude consultar tu usuario en Freelancer: error HTTP: ReadTimeout. "
+            "No se envió nada.",
+        ),
+        (httpx.InvalidURL("fuera de HTTPError"), "preview_ready", None),
+    ],
+)
+async def test_bidder_lookup_fails_before_the_claim(
+    tmp_path, answer, status, text
+) -> None:
+    env, lead, requests = _stored_env(tmp_path, answer)
+    env.db.connection.execute("DELETE FROM kv WHERE key='freelancer_bidder_id'")
+    if text is None:
+        with pytest.raises(ServiceError, match="InvalidURL. No se envió nada"):
+            await env.service.confirm(lead.id, 1)
+    else:
+        await env.service.confirm(lead.id, 1)
+        assert env.notifier.messages[-1].startswith(text)
+    assert {method for method, _ in requests} == {"GET"}
+    stored = env.db.get_lead(lead.id)
+    assert (stored.status, stored.idempotency_key) == (status, None)
+
+
+async def test_confirm_makes_only_the_bid_call(tmp_path) -> None:
+    env, lead, requests = _stored_env(tmp_path, httpx.Response(200, json={}))
+    env.db.connection.execute("DELETE FROM kv WHERE key='freelancer_bidder_id'")
+    portal = env.service._portal("freelancer", {})
+    with pytest.raises(PortalRejected, match="usuario de Freelancer"):
+        await portal.confirm(lead, lead.preview)
+    assert requests == []
+
+
+class _SlowStream(httpcore.AsyncNetworkStream):
+    """Suma el tope de cada paso: lo que tarda si todos llegan justo al límite."""
+
+    def __init__(self, spent: list[float], *, tls_fails: bool) -> None:
+        self.spent = spent
+        self.tls_fails = tls_fails
+        body = b'{"status": "success", "result": {"id": 7}}'
+        head = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body)
+        self.chunks = [head, body]
+
+    async def start_tls(self, ssl_context, server_hostname=None, timeout=None):
+        self.spent.append(timeout)
+        if self.tls_fails:
+            raise httpcore.ConnectTimeout()
+        return self
+
+    async def write(self, buffer, timeout=None) -> None:
+        if buffer:  # httpcore no espera por un envío vacío
+            self.spent.append(timeout)
+
+    async def read(self, max_bytes, timeout=None) -> bytes:
+        self.spent.append(timeout)
+        return self.chunks.pop(0)
+
+    async def aclose(self) -> None:
+        return None
+
+
+class _SlowNetwork(httpcore.AsyncNetworkBackend):
+    def __init__(self, *, failed_connections: int) -> None:
+        self.spent: list[float] = []
+        self.failed = failed_connections
+
+    async def connect_tcp(
+        self, host, port, timeout=None, local_address=None, socket_options=None
+    ):
+        self.spent.append(timeout)
+        self.failed -= 1
+        return _SlowStream(self.spent, tls_fails=self.failed >= 0)
+
+
+def _slow_client(failed_connections: int) -> tuple[FreelancerClient, _SlowNetwork]:
+    network = _SlowNetwork(failed_connections=failed_connections)
+    transport = httpx.AsyncHTTPTransport()
+    transport._pool = httpcore.AsyncConnectionPool(network_backend=network)
+    return FreelancerClient(token="t", http=Http(transport=transport)), network
+
+
+async def test_confirm_limit_is_above_the_slowest_bid() -> None:
+    client, network = _slow_client(0)
+    await client.place_bid(
+        project_id=1, bidder_id=2, amount=750, period=7, description="Hola"
+    )
+    # Conexión, TLS, envío de cabeceras y cuerpo, lectura de cabeceras y cuerpo.
+    assert len(network.spent) == 6
+    assert Freelancer.info.submit.confirm_seconds > sum(network.spent)
+
+
+async def test_prepare_limit_is_above_the_slowest_bidder_lookup() -> None:
+    client, network = _slow_client(1)
+    assert await client.bidder_id() == 7
+    # La primera conexión se agota en TLS y el cliente la reintenta una vez; un GET
+    # no envía cuerpo.
+    assert len(network.spent) == 7
+    assert Freelancer.info.submit.prepare_seconds > sum(network.spent)
+
+
+@pytest.mark.parametrize("hours", [1, 3, 2.5, 7, 40])
+def test_a_fixed_bid_never_goes_below_a_floor_with_cents(hours) -> None:
+    pricing = {
+        "floor_hourly": 17.33,
+        "small_job_hours_max": 20,
+        "small_fixed_budget_max": 500,
+    }
+    job = {"job_type": "fixed", "budget_min": 5, "budget_max": 5000}
+    amount, _, _ = bid_amount(job, hours, pricing, rate_min=10)
+    assert hours * 17.33 <= amount < hours * 17.33 + 1
+    # El máximo del cliente con centavos no lo vuelve a bajar.
+    job["budget_max"] = hours * 17.33 + 0.01
+    assert bid_amount(job, hours, pricing, rate_min=10)[0] >= hours * 17.33
+
+
+@pytest.mark.parametrize(("hours", "amount"), [(2.5, 112), (3.1, 140), (7, 315)])
+def test_a_fixed_bid_with_a_whole_floor_does_not_change(hours, amount) -> None:
+    pricing = {
+        "floor_hourly": 45,
+        "small_job_hours_max": 20,
+        "small_fixed_budget_max": 500,
+    }
+    job = {"job_type": "fixed", "budget_min": 5, "budget_max": 5000}
+    assert bid_amount(job, hours, pricing, rate_min=10)[0] == amount

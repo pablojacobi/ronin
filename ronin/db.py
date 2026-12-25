@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from .errors import ConfigError
 from .models import (
     OUTCOMES,
     Lead,
@@ -17,6 +19,8 @@ from .models import (
     outcome_rank,
     utcnow,
 )
+from .private_files import private_dir, touch_private
+from .reading import ReadError, looped_link
 
 logger = logging.getLogger(__name__)
 
@@ -163,11 +167,136 @@ def _row_to_lead(row: sqlite3.Row) -> Lead:
     )
 
 
+_FOLLOW_UP_KEPT = (
+    "state",
+    "subject",
+    "body",
+    "sent_at",
+    "cancelled_at",
+    "card_sent",
+    "attempts",
+    "link_warning",
+    "ai_line_missing",
+)
+
+
+# Un id, y no una frase ni un correo.
+_REPLY_ID_RE = re.compile(r"[\w.:~+=/-]{1,200}")
+
+
+def _is_date(value: Any) -> bool:
+    try:
+        return isinstance(value, str) and _parse(value) is not None
+    except ValueError:
+        return False
+
+
+def _is_reply_id(value: Any) -> bool:
+    return isinstance(value, str) and _REPLY_ID_RE.fullmatch(value) is not None
+
+
+def _kept_reply_marks(meta: dict[str, Any]) -> dict[str, Any]:
+    """Hasta qué mensaje del cliente ya se avisó: solo fechas e ids."""
+    kept: dict[str, Any] = {}
+    for key in ("client_reply_seen_at", "client_reply_at"):
+        if _is_date(meta.get(key)):
+            kept[key] = meta[key]
+    seen = meta.get("client_reply_seen_ids")
+    if isinstance(seen, list):
+        kept["client_reply_seen_ids"] = [item for item in seen if _is_reply_id(item)]
+    if _is_reply_id(meta.get("client_reply_id")):
+        kept["client_reply_id"] = meta["client_reply_id"]
+    return kept
+
+
+def _kept_for_sending(meta: dict[str, Any]) -> dict[str, Any]:
+    """Lo que evita repetir un seguimiento o cambiar las condiciones de un envío."""
+    kept: dict[str, Any] = {}
+    follow_up = meta.get("follow_up")
+    if isinstance(follow_up, dict):
+        kept["follow_up"] = {
+            key: follow_up[key] for key in _FOLLOW_UP_KEPT if key in follow_up
+        }
+    job = meta.get("job")
+    job_type = job.get("job_type") if isinstance(job, dict) else None
+    job_type = job_type or meta.get("job_kind")
+    if job_type in ("fixed", "hourly"):
+        kept["job"] = {"job_type": job_type}
+    if type(meta.get("period_days")) is int:
+        kept["period_days"] = meta["period_days"]
+    return kept
+
+
+def _kept_preview(row: sqlite3.Row, cutoff: datetime) -> dict[str, str]:
+    """Solo el vencimiento: sin él, una vista previa pendiente frena a las demás."""
+    preview = json.loads(row["preview_json"] or "{}")
+    raw = preview.get("expires_at") if isinstance(preview, dict) else None
+    if _is_date(raw):
+        return {"expires_at": raw}
+    if (
+        row["source"] == "upwork"
+        and row["status"] == "preview_ready"
+        and row["preview_id"]
+        and row["updated_at"] < cutoff.isoformat()
+    ):
+        # Sin fecha y sin cambios en 24 h: se da por vencida.
+        return {"expires_at": cutoff.isoformat()}
+    return {}
+
+
+# Cuándo salió un envío o, si quedó en duda, cuándo se intentó.
+ATTEMPT_AT = (
+    "CASE status WHEN 'sent' THEN sent_at ELSE COALESCE(sent_at, updated_at) END"
+)
+
+
+def _waits_to_be_told(row: sqlite3.Row, meta: dict, cutoff: datetime) -> bool:
+    """True si falta decirle al dueño que este aviso quedó sin puntaje.
+
+    Ese mensaje lleva el título. Con el último intento antes de `cutoff` ya no se
+    espera: el título no puede quedar guardado porque el mensaje no salga.
+    """
+    retry = meta.get("score_retry") or {}
+    if row["status"] != "new" or retry.get("told"):
+        return False
+    tried_at = _parse(retry.get("at"))
+    return tried_at is not None and tried_at >= cutoff
+
+
+def check_db_link(path: Path) -> None:
+    """Falla si la base es un enlace a un lugar donde no se puede crear.
+
+    Uno que apunta a un archivo que todavía no existe, en una carpeta que sí, sirve.
+    """
+    if not path.is_symlink() or path.exists():
+        return
+    try:
+        target = path.resolve()
+        usable = not target.is_symlink() and target.parent.is_dir()
+    except (OSError, RuntimeError):  # Un enlace que da vueltas.
+        usable = False
+    if not usable:
+        if looped_link(path) is not None:
+            raise ReadError(path)
+        goes_to = path.readlink()
+        raise ConfigError(
+            f"la base de datos {path} es un enlace simbólico roto: apunta a {goes_to}, "
+            "que no existe. Monta ese disco, corrige el enlace o bórralo para empezar "
+            "con una base vacía",
+            f"the database {path} is a broken symbolic link: it points to {goes_to}, "
+            "which does not exist. Mount that disk, fix the link, or delete it to "
+            "start with an empty database",
+        )
+
+
 class Database:
     SENT_STATUSES = ("sent", "sending", "send_unknown")
 
     def __init__(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        private_dir(path.parent)
+        # SQLite crea la base con el umask y da su modo a `-wal`, `-shm` y `-journal`.
+        check_db_link(path)
+        touch_private(path.resolve())
         self.connection = sqlite3.connect(path)
         self.connection.row_factory = sqlite3.Row
         self.connection.executescript(SCHEMA)
@@ -196,6 +325,18 @@ class Database:
             self.connection.execute("ALTER TABLE leads ADD COLUMN outcome_at TEXT")
         if "outcome_source" not in columns:
             self.connection.execute("ALTER TABLE leads ADD COLUMN outcome_source TEXT")
+        # Sin fecha de envío, la de un envío en duda se movería con cada edición.
+        self.connection.execute(
+            "UPDATE leads SET sent_at=updated_at "
+            "WHERE status='send_unknown' AND sent_at IS NULL"
+        )
+        # Desde cuándo la purga conserva `follow_up`; vacío si la base nació así.
+        self.connection.execute(
+            "INSERT OR IGNORE INTO kv(key, value) "
+            "SELECT 'follow_up_kept_since', "
+            "CASE WHEN EXISTS(SELECT 1 FROM leads) THEN ? ELSE '' END",
+            (utcnow().isoformat(),),
+        )
 
     def close(self) -> None:
         self.connection.close()
@@ -279,8 +420,11 @@ class Database:
             lead.status,
             new_status,
         )
-        if new_status == "sent" and lead.sent_at is None:
+        if new_status in {"sent", "send_unknown"} and lead.sent_at is None:
             lead.sent_at = utcnow()
+        elif new_status == "failed":
+            # No salió: si se prepara de nuevo, contará el día del nuevo intento.
+            lead.sent_at = None
         lead.status = new_status
         self.update_lead(lead)
         return lead
@@ -387,7 +531,9 @@ class Database:
         """Deja solo lo propio: ids, estado, puntajes, decisiones y propuesta."""
         rows = self.connection.execute(
             """
-            SELECT id, meta_json FROM leads
+            SELECT id, source, status, title, preview_id, updated_at, meta_json,
+                   preview_json
+            FROM leads
             WHERE (raw_fetched_at IS NOT NULL AND raw_fetched_at < ?)
                OR created_at < ?
             """,
@@ -408,18 +554,48 @@ class Database:
             "job_kind",
             "lane",
             "hours_band",
+            # Del borrador, como la carta: sin él no se puede enviar el correo.
+            "email_subject",
+            # También del borrador: el aviso de IA y lo que le falta a la carta.
+            "letter_ai_line",
+            "ai_line_missing",
+            "answers_dropped",
+            # Condiciones de nuestra propuesta.
+            "estimated_duration",
+            "portfolio_id",
+            # Una invitación se responde; no se postula ni se vuelve a avisar.
+            "invited",
+            "invite_card_pending",
+            # Cuándo falló al puntuar y cuántas veces, de un aviso que sigue en espera.
+            "score_retry",
+            # De un envío en duda: cuándo se buscó y si ya se avisó que sigue así.
+            "send_checked_at",
+            "send_doubt_told",
         }
         for row in rows:
             meta = json.loads(row["meta_json"] or "{}")
             kept = {key: meta[key] for key in allowed_meta if key in meta}
+            kept.update(_kept_for_sending(meta))
+            kept.update(_kept_reply_marks(meta))
+            # Con título, nadie lo purgó antes: ninguna versión le borró `follow_up`.
+            # Las que lo borran también borran esta marca.
+            if row["title"] or meta.get("follow_up_kept") is True:
+                kept["follow_up_kept"] = True
+            title = row["title"] if _waits_to_be_told(row, meta, cutoff) else ""
+            preview = _kept_preview(row, cutoff)
             self.connection.execute(
                 """
                 UPDATE leads SET
-                    title='', meta_json=?, preview_json='{}',
+                    title=?, meta_json=?, preview_json=?,
                     raw_blob=NULL, raw_fetched_at=NULL
                 WHERE id=?
                 """,
-                (json.dumps(kept, ensure_ascii=False), row["id"]),
+                (
+                    title,
+                    json.dumps(kept, ensure_ascii=False),
+                    json.dumps(preview),
+                    row["id"],
+                ),
             )
         self.connection.commit()
         return len(rows)
@@ -592,6 +768,8 @@ class Database:
         for row in rows:
             lead = _row_to_lead(row)
             lead.status = "send_unknown"
+            # La reserva fijó `updated_at`: ese fue el intento, no este arranque.
+            lead.sent_at = lead.sent_at or lead.updated_at
             self.update_lead(lead)
             recovered.append(lead)
         return recovered
@@ -632,14 +810,34 @@ class Database:
         self.connection.commit()
         return cursor.rowcount == 1
 
+    def followup_maybe_offered(self, lead: Lead, after_days: int) -> bool:
+        """Si una versión que borraba `follow_up` pudo ofrecer ya el seguimiento."""
+        if lead.sent_at is None or lead.meta.get("follow_up_kept") is True:
+            return False
+        since = _parse(self.get_kv("follow_up_kept_since"))
+        due = lead.sent_at + timedelta(days=after_days)
+        if since is not None and due <= since:
+            return True
+        # La tarjeta del seguimiento queda anotada; el aviso de envío, no.
+        rows = self.connection.execute(
+            "SELECT created_at FROM lead_messages WHERE lead_id=?", (lead.id,)
+        ).fetchall()
+        return any(
+            when > lead.sent_at
+            and (when >= due or (since is not None and when <= since))
+            for row in rows
+            if (when := _parse(row["created_at"])) is not None
+        )
+
     def sent_count_on(self, day: datetime) -> int:
         start = day.replace(hour=0, minute=0, second=0, microsecond=0)
         end = start + timedelta(days=1)
         row = self.connection.execute(
-            """
+            f"""
             SELECT COUNT(*) AS n FROM leads
-            WHERE status IN ('sending', 'send_unknown')
-               OR (status='sent' AND sent_at >= ? AND sent_at < ?)
+            WHERE status='sending'
+               OR (status IN ('sent', 'send_unknown')
+                   AND {ATTEMPT_AT} >= ? AND {ATTEMPT_AT} < ?)
             """,
             (start.astimezone(UTC).isoformat(), end.astimezone(UTC).isoformat()),
         ).fetchone()
@@ -649,10 +847,11 @@ class Database:
         start = day.replace(hour=0, minute=0, second=0, microsecond=0)
         end = start + timedelta(days=1)
         rows = self.connection.execute(
-            """
+            f"""
             SELECT source, COUNT(*) AS n FROM leads
-            WHERE status IN ('sending', 'send_unknown')
-               OR (status='sent' AND sent_at >= ? AND sent_at < ?)
+            WHERE status='sending'
+               OR (status IN ('sent', 'send_unknown')
+                   AND {ATTEMPT_AT} >= ? AND {ATTEMPT_AT} < ?)
             GROUP BY source ORDER BY source
             """,
             (start.astimezone(UTC).isoformat(), end.astimezone(UTC).isoformat()),
@@ -663,12 +862,13 @@ class Database:
         self, source: str, start: datetime, end: datetime
     ) -> int:
         row = self.connection.execute(
-            """
+            f"""
             SELECT COUNT(*) AS n FROM leads
             WHERE source=?
               AND (
-                    status IN ('sending', 'send_unknown')
-                    OR (status='sent' AND sent_at >= ? AND sent_at < ?)
+                    status='sending'
+                    OR (status IN ('sent', 'send_unknown')
+                        AND {ATTEMPT_AT} >= ? AND {ATTEMPT_AT} < ?)
                   )
             """,
             (
@@ -695,10 +895,11 @@ class Database:
 
     def connects_used_between(self, start: datetime, end: datetime) -> int:
         row = self.connection.execute(
-            """
+            f"""
             SELECT COALESCE(SUM(connects_cost), 0) AS n FROM leads
-            WHERE status IN ('sending', 'send_unknown')
-               OR (status='sent' AND sent_at >= ? AND sent_at <= ?)
+            WHERE status='sending'
+               OR (status IN ('sent', 'send_unknown')
+                   AND {ATTEMPT_AT} >= ? AND {ATTEMPT_AT} <= ?)
             """,
             (start.astimezone(UTC).isoformat(), end.astimezone(UTC).isoformat()),
         ).fetchone()
@@ -709,6 +910,16 @@ class Database:
             """
             SELECT COUNT(*) AS n FROM leads
             WHERE status IN ('sent', 'sending', 'send_unknown')
+            """
+        ).fetchone()
+        return int(row["n"])
+
+    def finished_proposal_count(self) -> int:
+        """Como `proposal_count`, sin los envíos en curso."""
+        row = self.connection.execute(
+            """
+            SELECT COUNT(*) AS n FROM leads
+            WHERE status IN ('sent', 'send_unknown')
             """
         ).fetchone()
         return int(row["n"])
@@ -743,6 +954,33 @@ class Database:
 
     def audit_rows(self) -> list[sqlite3.Row]:
         return self.connection.execute("SELECT * FROM audit ORDER BY id").fetchall()
+
+    def search_calls_since(self, since: datetime) -> int:
+        row = self.connection.execute(
+            """
+            SELECT COUNT(*) AS n FROM audit
+            WHERE tool='find_jobs'
+              AND action IN ('search', 'smart_search')
+              AND ts >= ?
+            """,
+            (since.astimezone(UTC).isoformat(),),
+        ).fetchone()
+        return int(row["n"])
+
+    def new_leads_since(self, since: datetime) -> int:
+        row = self.connection.execute(
+            "SELECT COUNT(*) AS n FROM leads WHERE created_at >= ?",
+            (since.astimezone(UTC).isoformat(),),
+        ).fetchone()
+        return int(row["n"])
+
+    def cards_since(self, since: datetime) -> int:
+        row = self.connection.execute(
+            "SELECT COUNT(DISTINCT lead_id) AS n FROM lead_messages "
+            "WHERE created_at >= ?",
+            (since.astimezone(UTC).isoformat(),),
+        ).fetchone()
+        return int(row["n"])
 
     def get_kv(self, key: str, default: str | None = None) -> str | None:
         row = self.connection.execute(

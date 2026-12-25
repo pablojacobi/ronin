@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from ronin.db import Database
-from ronin.upwork.client import (
+from ronin.portals.upwork.client import (
     OrgUidError,
     ProposalRequirementError,
     UpworkAuthError,

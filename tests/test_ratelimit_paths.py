@@ -4,8 +4,8 @@ from datetime import UTC, datetime
 
 import pytest
 
-from ronin.upwork.ratelimit import LocalRateLimit, RateLimiter
-from tests.conftest import build_env, job_raw
+from ronin.portals.upwork.ratelimit import LocalRateLimit, RateLimiter
+from tests.conftest import build_env, job_raw, use_upwork
 
 
 def _hourly_read_window(env, *, oldest_offset: float):
@@ -59,7 +59,7 @@ async def test_scheduled_search_stops_at_the_bound_and_releases_the_lock(
 
 
 async def test_scheduled_invitations_stop_at_the_bound(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     now, slept = _hourly_read_window(env, oldest_offset=3509.0)
 
     with pytest.raises(LocalRateLimit):
@@ -90,7 +90,7 @@ async def test_read_cap_still_runs_the_other_sources(monkeypatch, tmp_path) -> N
             }
         ]
 
-    monkeypatch.setattr("ronin.service.fetch_hn", fake_fetch)
+    monkeypatch.setattr("ronin.portals.hn.fetch_hn", fake_fetch)
 
     with pytest.raises(LocalRateLimit):
         await env.service.run_searches(paced=True)

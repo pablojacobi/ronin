@@ -1,12 +1,19 @@
 from __future__ import annotations
 
+import asyncio
 import copy
+import ipaddress
 import json
+import os
 import shutil
+import socket
+import sys
+import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -14,10 +21,100 @@ from ronin.config import Rubric, Settings
 from ronin.crypto import Crypto
 from ronin.db import Database
 from ronin.jobs import parse_budget
+from ronin.portals.upwork.client import OrgUidError, UpworkClient
 from ronin.service import RoninService
-from ronin.upwork.client import UpworkClient
 
 REPO = Path(__file__).resolve().parents[1]
+
+# Lo único que un test puede ejecutar de verdad, además de lo que cree en un temporal.
+# `platform` usa uname y file, y pytest-xdist usa `platform`.
+ALLOWED_PROGRAMS = frozenset({"git", "uname", "file", Path(sys.executable).name})
+_TEMP = Path(tempfile.gettempdir()).resolve()
+
+blocked: list[str] = []
+"""Salidas que la guarda cortó y que ningún test reconoció todavía."""
+
+
+def _is_local_host(host: object) -> bool:
+    if isinstance(host, bytes):
+        host = host.decode(errors="replace")
+    if host in (None, "", "localhost"):
+        return True
+    try:
+        address = ipaddress.ip_address(str(host).split("%")[0])
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_unspecified
+
+
+def _is_allowed_program(program: object) -> bool:
+    path = Path(os.fsdecode(program))  # type: ignore[arg-type]
+    if path.name in ALLOWED_PROGRAMS:
+        return True
+    return path.is_absolute() and path.resolve().is_relative_to(_TEMP)
+
+
+def _no_way_out(event: str, args: tuple) -> None:
+    """Corta la red y los programas reales, los use quien los use.
+
+    Es un hook de auditoría: un test no lo puede quitar con `monkeypatch`, y cubre
+    también asyncio, httpx y los hilos.
+
+    Límites aceptados: no ve lo que haga un programa permitido, así que un Python hijo
+    puede salir, ni una llamada directa a `_posixsubprocess`.
+    """
+    if event in ("socket.connect", "socket.sendto", "socket.sendmsg"):
+        sock, address = args[:2]
+        if sock.family not in (socket.AF_INET, socket.AF_INET6) or address is None:
+            return
+        allowed, target = _is_local_host(address[0]), f"red: {address[0]}"
+    elif event in (
+        "socket.getaddrinfo",
+        "socket.gethostbyname",
+        "socket.gethostbyaddr",
+    ):
+        allowed, target = _is_local_host(args[0]), f"nombre: {args[0]}"
+    elif event == "socket.getnameinfo":
+        allowed, target = _is_local_host(args[0][0]), f"nombre: {args[0][0]}"
+    elif event in ("subprocess.Popen", "os.exec", "os.posix_spawn"):
+        allowed, target = _is_allowed_program(args[0]), f"programa: {args[0]}"
+    elif event == "os.system":
+        allowed, target = False, f"programa: {args[0]}"
+    else:
+        return
+    if not allowed:
+        blocked.append(target)
+        raise RuntimeError(f"un test intentó salir de verdad ({target})")
+
+
+sys.addaudithook(_no_way_out)
+
+
+@pytest.fixture(autouse=True)
+def no_way_out():
+    """Falla el test aunque el código se haya tragado el error de la guarda."""
+    blocked.clear()
+    yield
+    if blocked:
+        targets = ", ".join(blocked)
+        blocked.clear()
+        pytest.fail(f"el test intentó salir de verdad ({targets})", pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def close_databases(monkeypatch: pytest.MonkeyPatch):
+    """Cierra al terminar cada test las bases que el test o la CLI abrieron."""
+    opened: list[Database] = []
+    init = Database.__init__
+
+    def tracked_init(self: Database, path: Path) -> None:
+        init(self, path)
+        opened.append(self)
+
+    monkeypatch.setattr(Database, "__init__", tracked_init)
+    yield
+    for db in opened:
+        db.close()
 
 
 class FakeMcp:
@@ -38,6 +135,18 @@ class FakeMcp:
 
     def count(self, tool: str) -> int:
         return sum(1 for name, _ in self.calls if name == f"upwork__{tool}")
+
+
+def json_too_deep(monkeypatch, deep: str) -> None:
+    """Leer `deep` como JSON agota la recursión, sea cual sea la pila de la máquina."""
+    real = json.loads
+
+    def loads(text, *args, **kwargs):
+        if text in (deep, deep.encode()):
+            raise RecursionError
+        return real(text, *args, **kwargs)
+
+    monkeypatch.setattr(json, "loads", loads)
 
 
 def nested_task_group(leaf: BaseException) -> ExceptionGroup:
@@ -73,6 +182,8 @@ class FakeLlm:
         self.email_followup_error: Exception | None = None
         self.score_jobs: list[dict] = []
         self.draft_jobs: list[dict] = []
+        self.draft_links: list[list[str] | None] = []
+        self.draft_reasons: list[dict] = []
         self.email_draft_jobs: list[dict] = []
         self.email_draft_links: list[list[str] | None] = []
         self.answer_data: dict = {"answer": "Respuesta breve.", "research_queries": []}
@@ -140,11 +251,14 @@ class FakeLlm:
         job: dict,
         score_reasons: dict,
         *,
+        allowed_links: list[str] | None = None,
         source: str | None = None,
         lead_id: int | None = None,
     ) -> dict:
         self.draft_calls += 1
         self.draft_jobs.append(copy.deepcopy(job))
+        self.draft_reasons.append(copy.deepcopy(score_reasons))
+        self.draft_links.append(None if allowed_links is None else list(allowed_links))
         self.draft_sources.append(source)
         json.dumps(
             {"profile": profile, "job": job, "score_reasons": score_reasons},
@@ -254,7 +368,6 @@ def score_payload(
     client: float = 15,
     competition: float = 8,
     recurring: float = 0,
-    spanish: float = 0,
     discard_reason: str | None = None,
 ) -> dict:
     return {
@@ -267,7 +380,6 @@ def score_payload(
         },
         "bonus": {
             "recurring": {"points": recurring, "reason": "mantenimiento"},
-            "spanish_speaking": {"points": spanish, "reason": "español"},
         },
         "estimated_hours": 10,
         "risks": "ninguno",
@@ -293,6 +405,9 @@ def draft_payload(**overrides) -> dict:
                 "amount": 350,
             },
         ],
+        "opening_request": {"kind": "none", "word": None},
+        "requested_details": [],
+        "core_experience": {"missing": False, "skill": None, "quote": None},
     }
     data.update(overrides)
     return data
@@ -359,12 +474,20 @@ def job_detail(**overrides) -> dict:
                 },
                 "clientCompanyPublic": {
                     "id": "client-1",
-                    "country": {"name": "Chile"},
-                    "timezone": "America/Santiago",
+                    "country": {"name": "Freedonia"},
+                    "timezone": "Etc/GMT+3",
                 },
                 "classification": {
                     "category": {"preferredLabel": "Web Development"},
                     "subCategory": {"preferredLabel": "Backend"},
+                },
+                "activityStat": {
+                    "jobActivity": {
+                        "invitesSent": 0,
+                        "totalHired": 0,
+                        "totalInvitedToInterview": 0,
+                        "totalOffered": 0,
+                    }
                 },
                 "workFlowState": {"status": "ACTIVE"},
             }
@@ -402,7 +525,7 @@ def job_raw(**overrides) -> dict:
         "freelancers_to_hire": 1,
         "description_snippet": description,
         "skills": overrides.get("skills", ["Python", "FastAPI"]),
-        "client": {"country": overrides.get("client_country", "Chile")},
+        "client": {"country": overrides.get("client_country", "Freedonia")},
         "job_activity": {
             "invited_to_interview": 0,
             "invites_sent": 1,
@@ -443,6 +566,11 @@ def job_raw(**overrides) -> dict:
     if "client_country" in overrides:
         posting["clientCompanyPublic"]["country"]["name"] = overrides["client_country"]
     return {**search, **detail}
+
+
+def owner_notice(exc: Exception) -> str:
+    """El aviso que da el servicio ante un problema del portal con el dueño."""
+    return "organization_notice" if isinstance(exc, OrgUidError) else "session_notice"
 
 
 def make_settings(tmp_path: Path, *, mode: str = "dry_run") -> Settings:
@@ -498,6 +626,14 @@ def build_env(tmp_path: Path, *, mode: str = "dry_run") -> Env:
     )
 
 
+def save_session(env: Env) -> None:
+    """Una sesión de Upwork guardada, como la deja `ronin login upwork`."""
+    path = env.settings.oauth_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tokens = {"access_token": "access-x", "token_type": "Bearer"}
+    path.write_text(json.dumps({"tokens": tokens}), encoding="utf-8")
+
+
 def make_sent(db: Database, job_id: str, *, connects: int = 5, sent_at=None) -> None:
     from ronin.models import Lead
 
@@ -509,12 +645,47 @@ def make_sent(db: Database, job_id: str, *, connects: int = 5, sent_at=None) -> 
     db.update_lead(lead)
 
 
+class FakeEntryPoint:
+    def __init__(self, name: str, loaded: Any) -> None:
+        self.name = name
+        self.loaded = loaded
+        self.loads = 0
+
+    def load(self) -> Any:
+        self.loads += 1
+        if isinstance(self.loaded, BaseException):
+            raise self.loaded
+        return self.loaded
+
+
+@pytest.fixture
+def install_portals(monkeypatch):
+    """Simula paquetes instalados con un portal cada uno."""
+    from ronin.portals import registry
+
+    def install(*points: FakeEntryPoint) -> None:
+        def entry_points(*, group: str):
+            assert group == "ronin.portals"
+            return points
+
+        monkeypatch.setattr(registry, "entry_points", entry_points)
+
+    return install
+
+
+def use_upwork(env: Env) -> Env:
+    """El dueño tiene una búsqueda de Upwork, así que ese portal está en uso."""
+    env.service.searches = [{"name": "python", "query": "python"}]
+    return env
+
+
 @pytest.fixture
 def env(tmp_path: Path) -> Env:
     return build_env(tmp_path)
 
 
 __all__ = [
+    "FakeEntryPoint",
     "Env",
     "FakeLlm",
     "FakeMcp",
@@ -525,8 +696,57 @@ __all__ = [
     "job_raw",
     "make_sent",
     "make_settings",
+    "json_too_deep",
     "nested_task_group",
     "score_payload",
 ]
 
 _ = SimpleNamespace
+
+
+class PortalLimit:
+    """Vence el tope de la llamada en curso sin que importe cuánto tarda la máquina."""
+
+    def __init__(self) -> None:
+        self.given: list[float] = []
+        """Los segundos de cada tope que se puso, en orden."""
+        self.hung: float | None = None
+        """Los del tope de la llamada que se colgó."""
+        self._last: asyncio.Timeout | None = None
+
+    def start(self, seconds: float) -> asyncio.Timeout:
+        self.given.append(seconds)
+        self._last = asyncio.timeouts.timeout(seconds)
+        return self._last
+
+    async def hang(self) -> None:
+        """No vuelve nunca: solo la saca su tope, que vence ahora."""
+        self.hung = self.given[-1]
+        self._last.reschedule(asyncio.get_running_loop().time())
+        await asyncio.Event().wait()
+
+
+@pytest.fixture
+def portal_limit(monkeypatch) -> PortalLimit:
+    limit = PortalLimit()
+    monkeypatch.setattr(asyncio, "timeout", limit.start)
+    return limit
+
+
+def filled_example_text() -> str:
+    """`answers.example.yaml` con lo que el setup no acepta sin cambiar, cambiado."""
+    text = (REPO / "config" / "answers.example.yaml").read_text(encoding="utf-8")
+    for old, new in (
+        ("Nombre Inventado", "Persona de Prueba"),
+        ("Ciudad Ejemplo", "Ciudad de Prueba"),
+        ("Mantengo una API de reservas", "Mantengo una API de pedidos"),
+    ):
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    return text
+
+
+def filled_example(directory: Path) -> Path:
+    path = directory / "filled.yaml"
+    path.write_text(filled_example_text(), encoding="utf-8")
+    return path

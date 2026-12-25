@@ -4,22 +4,33 @@ from __future__ import annotations
 
 import copy
 import os
-import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
-import yaml
 
-from .config import DEFAULT_CONFIG_DIR, DEFAULT_DATA_DIR, Rubric, Settings
+from .config import (
+    DEFAULT_CONFIG_DIR,
+    DEFAULT_DATA_DIR,
+    Rubric,
+    Settings,
+    known_language,
+    read_yaml,
+    saved_language,
+)
 from .crypto import Crypto
 from .db import Database
+from .errors import BilingualError, ConfigError
 from .http import Http
-from .i18n import tr
+from .i18n import Language, command, localized, tr
 from .logging_setup import configure_logging
 from .models import Lead
 from .notifier import Notifier
+from .portals.registry import builtin_registry
+from .private_files import private_dir, private_opener
+from .reading import is_there, read_text, require_open
+from .redact import explain
 from .service import RoninService, ServiceError
 
 DEMO_CONFIG_DIR = Path.home() / ".config" / "ronin-demo"
@@ -29,11 +40,15 @@ _DEFAULT_RUBRIC = Path(__file__).resolve().parent.parent / "config" / "rubric.ya
 
 JOB_RAG = "demo-rag-kb-001"
 JOB_BILLING = "demo-django-billing-002"
-DEMO_JOB_IDS = (JOB_RAG, JOB_BILLING)
+JOB_GUIDE = "demo-document-guide-003"
+JOB_RECORDS = "demo-customer-records-004"
+DEMO_JOB_IDS = (JOB_RAG, JOB_BILLING, JOB_GUIDE, JOB_RECORDS)
 DEMO_MARKER = ".ronin-demo"
+# El de config/demo/ronin.demo.yaml, que se copia tal cual en el primer arranque.
+PLACEHOLDER_CHAT_ID = 123456789
 
 
-class DemoError(RuntimeError):
+class DemoError(BilingualError):
     pass
 
 
@@ -58,10 +73,14 @@ def guard_demo_dirs(config_dir: Path, data_dir: Path) -> None:
             protected.add(Path(value).expanduser().resolve())
     if config in protected_config:
         raise DemoError(
-            f"El modo demo no usa la configuración de producción ({config})."
+            f"El modo demo no usa la configuración de producción ({config}).",
+            f"Demo mode does not use the production configuration ({config}).",
         )
     if data in protected_data:
-        raise DemoError(f"El modo demo no usa los datos de producción ({data}).")
+        raise DemoError(
+            f"El modo demo no usa los datos de producción ({data}).",
+            f"Demo mode does not use the production data ({data}).",
+        )
 
 
 def _demo_database_files(config_dir: Path, data_dir: Path) -> list[Path]:
@@ -69,71 +88,111 @@ def _demo_database_files(config_dir: Path, data_dir: Path) -> list[Path]:
     return [base.with_name(base.name + suffix) for suffix in ("", "-wal", "-shm")]
 
 
+def _write_private(path: Path, text: str) -> None:
+    with open(path, "w", encoding="utf-8", opener=private_opener) as file:
+        file.write(text)
+
+
 def prepare_demo_dirs(config_dir: Path, data_dir: Path) -> None:
     guard_demo_dirs(config_dir, data_dir)
-    config_dir.mkdir(parents=True, exist_ok=True)
-    data_dir.mkdir(parents=True, exist_ok=True)
+    for folder in (config_dir, data_dir):
+        require_open(folder)
+        private_dir(folder)
     config_marker = config_dir / DEMO_MARKER
     marker = data_dir / DEMO_MARKER
-    if not config_marker.exists() and (config_dir / "ronin.yaml").exists():
+    if not is_there(config_marker) and is_there(config_dir / "ronin.yaml"):
         raise DemoError(
             f"El modo demo no usa {config_dir}: hay un ronin.yaml sin la marca "
             f"{DEMO_MARKER}. Si es tu directorio de demo, crea la marca con "
-            f"`touch {config_marker}`; si no, usa --config-dir con otro directorio."
+            f"`touch {config_marker}`; si no, usa --config-dir con otro directorio.",
+            f"Demo mode does not use {config_dir}: it has a ronin.yaml without the "
+            f"{DEMO_MARKER} marker. If it is your demo directory, create the "
+            "marker with "
+            f"`touch {config_marker}`; if not, use --config-dir with another "
+            "directory.",
         )
-    if not marker.exists():
+    if not is_there(marker):
         databases = [
-            path for path in _demo_database_files(config_dir, data_dir) if path.exists()
+            path
+            for path in _demo_database_files(config_dir, data_dir)
+            if is_there(path)
         ]
         if databases:
             raise DemoError(
                 f"El modo demo no usa {data_dir}: hay una base sin la marca "
                 f"{DEMO_MARKER}. Si es tu directorio de demo, crea la marca con "
-                f"`touch {marker}`; si no, usa --data-dir con otro directorio."
+                f"`touch {marker}`; si no, usa --data-dir con otro directorio.",
+                f"Demo mode does not use {data_dir}: it has a database without the "
+                f"{DEMO_MARKER} marker. If it is your demo directory, create the "
+                "marker "
+                f"with `touch {marker}`; if not, use --data-dir with another "
+                "directory.",
             )
-    if not config_marker.exists():
-        config_marker.write_text("ronin demo\n", encoding="utf-8")
-    if not marker.exists():
-        marker.write_text("ronin demo\n", encoding="utf-8")
+    if not is_there(config_marker):
+        _write_private(config_marker, "ronin demo\n")
+    if not is_there(marker):
+        _write_private(marker, "ronin demo\n")
     for source, name in (
         (_ASSETS / "ronin.demo.yaml", "ronin.yaml"),
         (_ASSETS / "profile.md", "profile.md"),
         (_DEFAULT_RUBRIC, "rubric.yaml"),
     ):
         target = config_dir / name
-        if target.exists():
+        if is_there(target):
             continue
         if not source.exists():
-            raise DemoError(f"Falta el archivo de demo {source}")
-        shutil.copyfile(source, target)
+            raise DemoError(
+                f"Falta el archivo de demo {source}",
+                f"The demo file {source} is missing",
+            )
+        _write_private(target, source.read_text(encoding="utf-8"))
     searches = config_dir / "searches.yaml"
-    if not searches.exists():
-        searches.write_text("searches: []\n", encoding="utf-8")
+    if not is_there(searches):
+        _write_private(searches, "searches: []\n")
 
 
 def read_demo_chat_id(config_dir: Path) -> int:
     path = config_dir / "ronin.yaml"
-    if not path.exists():
+    if not is_there(path):
         raise DemoError(
-            f"Falta {path}; arranca `uv run ronin demo` una vez para crearlo."
+            f"Falta {path}; arranca `{command('demo')}` una vez para crearlo.",
+            f"{path} is missing; run `{command('demo')}` once to create it.",
         )
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    raw = read_yaml(path)
     value = raw.get("telegram_chat_id") if isinstance(raw, dict) else None
     try:
-        return int(value)
+        chat_id = int(value)
     except (TypeError, ValueError) as exc:
-        raise DemoError(f"telegram_chat_id debe ser numérico en {path}") from exc
+        raise DemoError(
+            f"telegram_chat_id debe ser numérico en {path}",
+            f"telegram_chat_id must be a number in {path}",
+        ) from exc
+    if chat_id == PLACEHOLDER_CHAT_ID:
+        raise DemoError(
+            f"telegram_chat_id todavía es el del ejemplo ({chat_id}): el demo no le "
+            f"respondería a nadie. Manda cualquier mensaje a tu bot y sigue «Your chat "
+            f"id» en docs/setup.md. Escribe tu número en {path}, como "
+            f"`telegram_chat_id: <número>`, y corre `{command('demo')}` otra vez.",
+            f"telegram_chat_id is still the example's ({chat_id}): the demo would "
+            f"answer nobody. Send any message to your bot and follow “Your chat id” "
+            f"in docs/setup.md. Write your number in {path}, as "
+            f"`telegram_chat_id: <number>`, and run `{command('demo')}` again.",
+        )
+    return chat_id
 
 
 def read_demo_token(config_dir: Path) -> str:
     path = config_dir / "telegram_token"
-    if not path.exists():
+    try:
+        token = read_text(path).strip()
+    except FileNotFoundError:
         raise DemoError(
-            f"Falta {path}. Crea un bot de prueba con BotFather y guarda el token ahí."
-        )
-    token = path.read_text(encoding="utf-8").strip()
+            f"Falta {path}. Crea un bot de prueba con BotFather y guarda el token ahí.",
+            f"{path} is missing. Create a test bot with BotFather and save its token "
+            "there.",
+        ) from None
     if not token:
-        raise DemoError(f"{path} está vacío.")
+        raise DemoError(f"{path} está vacío.", f"{path} is empty.")
     return token
 
 
@@ -149,6 +208,12 @@ def build_demo_settings(config_dir: Path, data_dir: Path) -> Settings:
     return settings
 
 
+def fits_any_trade(settings: Settings) -> bool:
+    """Sin `owner:` y sin inglés, el demo es el de siempre, con jobs de software."""
+    # El demo fuerza el inglés: lo que eligió el dueño está en su ronin.yaml.
+    return settings.owner is not None or known_language(settings.config_dir) == "en"
+
+
 def _reset_demo_db(settings: Settings) -> None:
     paths = [
         settings.db_path.with_name(settings.db_path.name + suffix)
@@ -160,7 +225,9 @@ def _reset_demo_db(settings: Settings) -> None:
     marker = settings.data_dir / DEMO_MARKER
     if not marker.exists():
         raise DemoError(
-            f"El modo demo no borra {settings.db_path} sin la marca {DEMO_MARKER}."
+            f"El modo demo no borra {settings.db_path} sin la marca {DEMO_MARKER}.",
+            f"Demo mode does not delete {settings.db_path} without the {DEMO_MARKER} "
+            "marker.",
         )
     for path in existing:
         path.unlink()
@@ -249,9 +316,52 @@ def synthetic_jobs(now: datetime | None = None) -> list[dict[str, Any]]:
     ]
 
 
+def any_trade_jobs(now: datetime | None = None) -> list[dict[str, Any]]:
+    """Las mismas publicaciones con un trabajo que no supone una profesión."""
+    guide, records = synthetic_jobs(now)
+    return [
+        {
+            **guide,
+            "id": JOB_GUIDE,
+            "title": "Turn our scattered internal documents into one clear guide",
+            "url": f"https://www.upwork.com/jobs/~{JOB_GUIDE}",
+            "screening_questions": ["How would you start with a job like this one?"],
+            "skills": ["Research", "Writing", "Organization"],
+            "description": (
+                "We have about 40 internal documents (policies, product notes and "
+                "support articles) and our team wastes hours searching them. We "
+                "want one guide in English that a new colleague can follow, with a "
+                "reference to the source of each section. You would review what we "
+                "have, propose an outline and write the guide with our comments. "
+                "Deliverables: the outline, the finished guide and a list of what "
+                "is missing or out of date. Async communication, no daily standups."
+            ),
+        },
+        {
+            **records,
+            "id": JOB_RECORDS,
+            "title": "Clean up the duplicates in our customer records",
+            "url": f"https://www.upwork.com/jobs/~{JOB_RECORDS}",
+            "skills": ["Attention to detail", "Spreadsheets", "Documentation"],
+            "description": (
+                "Our customer list was joined from two systems and some customers "
+                "appear twice, with different details. We need the duplicates "
+                "found and merged, a list of the doubtful cases for us to decide, "
+                "and a short write-up of the rules you used. The list is a "
+                "spreadsheet with about 600 rows. We can give you a copy to work "
+                "on. Acceptance: no customer appears twice, and every change is in "
+                "the write-up."
+            ),
+        },
+    ]
+
+
 class _RaisingTransport(httpx.AsyncBaseTransport):
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        raise DemoError("El modo demo no hace peticiones de red.")
+        raise DemoError(
+            "El modo demo no hace peticiones de red.",
+            "Demo mode makes no network requests.",
+        )
 
 
 class DemoHttp(Http):
@@ -261,14 +371,21 @@ class DemoHttp(Http):
         super().__init__(transport=_RaisingTransport())
 
     async def get_text(self, url: str) -> str:
-        raise DemoError("El modo demo no hace peticiones de red.")
+        raise DemoError(
+            "El modo demo no hace peticiones de red.",
+            "Demo mode makes no network requests.",
+        )
 
 
 class DemoUpwork:
     """Cliente de Upwork falso: solo datos sintéticos y respuestas locales."""
 
-    def __init__(self, *, now=_now) -> None:
+    def __init__(
+        self, *, now=_now, db: Database | None = None, any_trade: bool = False
+    ) -> None:
         self._now = now
+        self._jobs = any_trade_jobs if any_trade else synthetic_jobs
+        self.db = db
         self.find_calls = 0
         self.preview_calls: list[dict[str, Any]] = []
         self.confirm_calls: list[dict[str, Any]] = []
@@ -282,10 +399,15 @@ class DemoUpwork:
         return rows
 
     async def search_jobs_page(
-        self, params: dict, *, paced: bool = False, expect_cursor: bool = False
+        self,
+        params: dict,
+        *,
+        paced: bool = False,
+        expect_cursor: bool = False,
+        search_name: str | None = None,
     ) -> tuple[list[dict], str | None]:
         self.find_calls += 1
-        return synthetic_jobs(self._now()), None
+        return self._jobs(self._now()), None
 
     async def smart_search(self, params: dict, *, paced: bool = False) -> list[dict]:
         rows, _ = await self.smart_search_page(params, paced=paced)
@@ -295,10 +417,10 @@ class DemoUpwork:
         self, params: dict, *, paced: bool = False, expect_cursor: bool = False
     ) -> tuple[list[dict], str | None]:
         self.find_calls += 1
-        return synthetic_jobs(self._now()), None
+        return self._jobs(self._now()), None
 
     async def get_job(self, job_id: str, *, paced: bool = False) -> dict:
-        for job in synthetic_jobs(self._now()):
+        for job in self._jobs(self._now()):
             if job["id"] == str(job_id):
                 return job
         raise ServiceError("The demo only knows its synthetic jobs.")
@@ -389,10 +511,29 @@ _BILLING_LETTER = (
 )
 
 
+_GUIDE_LETTER = (
+    "Hi, I can turn those documents into one guide your team will use. I would "
+    "start by reading what you have and sending you an outline, so we agree on "
+    "the sections before I write them. Then I would write the guide in short "
+    "parts, each with its source, and mark what is missing or out of date. I work "
+    "async, keep the first milestone small so you can review it early, and finish "
+    "with a clean version that is easy to keep up to date."
+)
+
+_RECORDS_LETTER = (
+    "Hi, I can clean up that list. I would start with a sample of the records to "
+    "agree on what counts as the same customer, then merge the clear duplicates "
+    "and send you the doubtful ones to decide. Every change would be in the "
+    "write-up, so your team can check it without guessing. I work async and on a "
+    "copy, so your original list stays as it is until you accept the result."
+)
+
+
 class DemoLlm:
     """LLM falso: devuelve una puntuación y una carta ya escritas."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, any_trade: bool = False) -> None:
+        self.any_trade = any_trade
         self.last_fallback_provider: str | None = None
         self.score_calls = 0
         self.draft_calls = 0
@@ -418,23 +559,26 @@ class DemoLlm:
                     "points": 27 if fixed else 28,
                     "reason": (
                         "Clear deliverable and acceptance criteria; can be "
-                        "delivered async and verified with tests."
+                        "delivered async and "
+                        + ("reviewed." if self.any_trade else "verified with tests.")
                     ),
                 },
                 "fit": {
                     "points": 20,
                     "reason": (
-                        "Python, Django/FastAPI and PostgreSQL are the owner's "
+                        "The work matches what the owner's profile says."
+                        if self.any_trade
+                        else "Python, Django/FastAPI and PostgreSQL are the owner's "
                         "main stack."
                     ),
                 },
             },
             "bonus": {
                 "recurring": {"points": 0, "reason": "One-off scope."},
-                "spanish_speaking": {"points": 0, "reason": "English-only client."},
             },
             "estimated_hours": 12 if fixed else 14,
-            "risks": "None beyond normal review; the scope is small and testable.",
+            "risks": "None beyond normal review; the scope is small and "
+            + ("clear." if self.any_trade else "testable."),
             "autonomy_notes": "Async, no daily meetings, written acceptance criteria.",
             "discard_reason": None,
         }
@@ -445,10 +589,13 @@ class DemoLlm:
         job: dict,
         score_reasons: dict,
         *,
+        allowed_links: list[str] | None = None,
         source: str | None = None,
         lead_id: int | None = None,
     ) -> dict:
         self.draft_calls += 1
+        if self.any_trade:
+            return self._any_trade_draft(job)
         text = f"{job.get('title') or ''} {job.get('description') or ''}".lower()
         if "stripe" in text or "billing" in text:
             letter = _BILLING_LETTER
@@ -473,6 +620,9 @@ class DemoLlm:
             else [],
             "proposed_charged_amount": amount,
             "amount_reason": "Within the client's published range.",
+            "opening_request": {"kind": "none", "word": None},
+            "requested_details": [],
+            "core_experience": {"missing": False, "skill": None, "quote": None},
             "estimated_duration": "less_than_1_month",
             "milestones": [
                 {
@@ -482,6 +632,36 @@ class DemoLlm:
                 {"description": "Ship the fix and the written handover", "amount": 490},
             ]
             if amount == 700
+            else [],
+        }
+
+    def _any_trade_draft(self, job: dict) -> dict:
+        fixed = job.get("job_type") == "fixed"
+        questions = job.get("screening_questions") or []
+        return {
+            "cover_letter": _RECORDS_LETTER if fixed else _GUIDE_LETTER,
+            "answers": [
+                {
+                    "question": question,
+                    "answer": (
+                        "I would read what you have, agree on the outline with you "
+                        "and deliver a first part early, so you can correct the "
+                        "course before I do the rest."
+                    ),
+                }
+                for question in questions
+            ],
+            "proposed_charged_amount": 700 if fixed else 55,
+            "amount_reason": "Within the client's published range.",
+            "opening_request": {"kind": "none", "word": None},
+            "requested_details": [],
+            "core_experience": {"missing": False, "skill": None, "quote": None},
+            "estimated_duration": "less_than_1_month",
+            "milestones": [
+                {"description": "Agree on the rules with a sample", "amount": 210},
+                {"description": "Clean list and the write-up", "amount": 490},
+            ]
+            if fixed
             else [],
         }
 
@@ -499,7 +679,11 @@ class DemoLlm:
         return {
             "subject": f"Question about {job.get('title') or 'your project'}",
             "body": (
-                "Hi, I read your posting and can help. I work in Python and can "
+                "Hi, I read your posting and can help. I can start with a small "
+                "first step that you can review. Would you be open to a short call "
+                "to confirm the scope?"
+                if self.any_trade
+                else "Hi, I read your posting and can help. I work in Python and can "
                 "start with a small, testable first step. Would you be open to a "
                 "short call to confirm the scope?"
             ),
@@ -573,20 +757,32 @@ class DemoSMTP:
     """Marcador de SMTP: el demo nunca envía correo."""
 
     def __call__(self, *args: Any, **kwargs: Any):
-        raise DemoError("El modo demo no envía correo.")
+        raise DemoError("El modo demo no envía correo.", "Demo mode sends no email.")
 
 
 def assert_demo_fakes(service: RoninService) -> None:
     if not isinstance(service.upwork, DemoUpwork):
-        raise DemoError("El modo demo exige un cliente de Upwork falso.")
+        raise DemoError(
+            "El modo demo exige un cliente de Upwork falso.",
+            "Demo mode requires a fake Upwork client.",
+        )
     if not isinstance(service.llm, DemoLlm):
-        raise DemoError("El modo demo exige un LLM falso.")
+        raise DemoError(
+            "El modo demo exige un LLM falso.", "Demo mode requires a fake LLM."
+        )
     if not isinstance(service.smtp_factory, DemoSMTP):
-        raise DemoError("El modo demo exige un SMTP falso.")
+        raise DemoError(
+            "El modo demo exige un SMTP falso.", "Demo mode requires a fake SMTP."
+        )
     if not isinstance(service.http, DemoHttp):
-        raise DemoError("El modo demo exige un HTTP falso.")
+        raise DemoError(
+            "El modo demo exige un HTTP falso.", "Demo mode requires a fake HTTP."
+        )
     if service.sources:
-        raise DemoError("El modo demo no configura fuentes externas.")
+        raise DemoError(
+            "El modo demo no configura fuentes externas.",
+            "Demo mode does not configure external sources.",
+        )
 
 
 def create_demo_service(
@@ -597,19 +793,21 @@ def create_demo_service(
 ) -> RoninService:
     if fresh:
         _reset_demo_db(settings)
-    if not settings.data_key_path.exists():
+    if not is_there(settings.data_key_path):
         Crypto.create_key(settings.data_key_path)
     db = Database(settings.db_path)
+    any_trade = fits_any_trade(settings)
     service = RoninService(
         settings=settings,
         db=db,
         rubric=Rubric.load(settings.config_dir / "rubric.yaml"),
-        upwork=DemoUpwork(),
-        llm=DemoLlm(),
+        upwork=DemoUpwork(db=db, any_trade=any_trade),
+        llm=DemoLlm(any_trade=any_trade),
         notifier=notifier or NullNotifier(),
         crypto=Crypto(settings.data_key_path),
         http=DemoHttp(),
         smtp_factory=DemoSMTP(),
+        portals=builtin_registry(),
     )
     service.sources = {}
     assert_demo_fakes(service)
@@ -618,7 +816,10 @@ def create_demo_service(
 
 def reset_demo_leads(service: RoninService) -> None:
     if not service.settings.demo:
-        raise DemoError("Solo se reinician leads en una base de demo.")
+        raise DemoError(
+            "Solo se reinician leads en una base de demo.",
+            "Leads are only reset in a demo database.",
+        )
     placeholders = ",".join("?" for _ in DEMO_JOB_IDS)
     rows = service.db.connection.execute(
         f"SELECT id FROM leads WHERE source='upwork' AND job_id IN ({placeholders})",
@@ -697,16 +898,22 @@ def build_demo_application(settings: Settings, service: RoninService):
 
 
 def run_demo(config_dir: Path | None = None, data_dir: Path | None = None) -> None:
+    from .telegram_bot import poll
+
     config = Path(config_dir).expanduser() if config_dir else DEMO_CONFIG_DIR
     data = Path(data_dir).expanduser() if data_dir else DEMO_DATA_DIR
     try:
         settings = build_demo_settings(config, data)
-    except DemoError as exc:
-        raise SystemExit(str(exc)) from exc
-    configure_logging(settings.data_dir, settings.timezone)
-    service = create_demo_service(settings)
+        configure_logging(settings.data_dir, settings.timezone)
+        service = create_demo_service(settings)
+    except (DemoError, ConfigError) as exc:
+        text = explain(Language(saved_language(config)), exc, config)
+        raise SystemExit(text) from exc
     application = build_demo_application(settings, service)
-    application.run_polling()
+    try:
+        poll(application, settings)
+    except ServiceError as exc:
+        raise SystemExit(localized(settings, exc)) from None
 
 
 __all__ = [
@@ -715,9 +922,11 @@ __all__ = [
     "DemoLlm",
     "DemoSMTP",
     "DemoUpwork",
+    "any_trade_jobs",
     "assert_demo_fakes",
     "build_demo_settings",
     "create_demo_service",
+    "fits_any_trade",
     "guard_demo_dirs",
     "make_demo_handler",
     "prepare_demo_dirs",

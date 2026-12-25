@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import re
 
-EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-_BRACKET_AT = re.compile(r"\s*[\[\(\{]\s*(?:at|@)\s*[\]\)\}]\s*", re.IGNORECASE)
-_BRACKET_DOT = re.compile(r"\s*[\[\(\{]\s*(?:dot|\.)\s*[\]\)\}]\s*", re.IGNORECASE)
+EMAIL_RE = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# Los espacios de antes, solo desde el primero: si no, se releen desde cada uno.
+_SPACES = r"(?:(?<!\s)\s+)?"
+_BRACKET_AT = re.compile(_SPACES + r"[\[\(\{]\s*(?:at|@)\s*[\]\)\}]\s*", re.IGNORECASE)
+_BRACKET_DOT = re.compile(
+    _SPACES + r"[\[\(\{]\s*(?:dot|\.)\s*[\]\)\}]\s*", re.IGNORECASE
+)
 _PLAIN_EMAIL = re.compile(
-    r"([\w.+-]+)\s+at\s+([\w-]+(?:\s+dot\s+[\w-]+)+)", re.IGNORECASE
+    r"(?<![\w.+-])([\w.+-]+)\s+at\s+([\w-]+(?:\s+dot\s+[\w-]+)+)", re.IGNORECASE
 )
 _PLAIN_DOT = re.compile(r"\s+dot\s+", re.IGNORECASE)
 TLDS = frozenset(
@@ -76,4 +80,16 @@ def find_application_email(text: str | None) -> str | None:
     return match.group(0) if match else None
 
 
-__all__ = ["find_application_email"]
+def hide_emails(text: str, mark: str) -> str:
+    """Cambia por `mark` cada correo, directo u ofuscado.
+
+    Es para los sitios donde se postula en su página: Ronin escribe al primer correo
+    que encuentra en un aviso.
+    """
+    hidden = EMAIL_RE.sub(mark, text)
+    if find_application_email(hidden) is None:
+        return hidden
+    return EMAIL_RE.sub(mark, _deobfuscate(hidden))
+
+
+__all__ = ["find_application_email", "hide_emails"]

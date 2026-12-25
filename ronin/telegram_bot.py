@@ -2,47 +2,66 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+from collections.abc import Awaitable, Collection
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from datetime import time as dtime
+from http import HTTPStatus
 from zoneinfo import ZoneInfo
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ParseMode
-from telegram.error import BadRequest, NetworkError, TimedOut
+from telegram.error import (
+    BadRequest,
+    Conflict,
+    InvalidToken,
+    NetworkError,
+    TelegramError,
+    TimedOut,
+)
 from telegram.ext import (
     Application,
+    BaseUpdateProcessor,
     CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
     MessageHandler,
     filters,
 )
+from telegram.request import HTTPXRequest
 
 from .config import Settings
-from .i18n import tr
+from .i18n import localized, tr
 from .notifier import Notifier
+from .portals.base import (
+    Capability,
+    PortalAuthNeeded,
+    PortalError,
+    PortalRateLimited,
+)
+from .portals.registry import PortalRegistry, builtin_registry
 from .service import (
     AlreadySent,
     LimitRefused,
     RoninService,
     SearchBusy,
     ServiceError,
+    limit_is_local,
+    limit_wait,
+    log_failure,
 )
-from .upwork.client import (
-    LocalRateLimit,
-    OrgUidError,
-    UpworkAuthError,
-    UpworkError,
-    UpworkRateLimit,
-)
+from .service.outcomes import settled_send
 
 URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
 POSTING_MAX_CHARS = 400
 
 # Límite de Telegram, contado en unidades UTF-16 (un emoji cuenta 2).
 TELEGRAM_MESSAGE_LIMIT = 4096
+
+_LINKS = Capability.FETCH_JOB
 
 
 # python-telegram-bot 20+ usa 0 = domingo ... 6 = sábado; el reporte va el lunes.
@@ -65,15 +84,14 @@ _DISCARD_PROTECTED_EN = (
 
 
 def _unexpected(
-    where: str,
-    exc: BaseException,
-    settings: Settings | None = None,
-    en_where: str | None = None,
+    settings: Settings, exc: BaseException, where: str, en_where: str = ""
 ) -> str:
-    if settings is not None and settings.ui_language == "en":
-        place = en_where or where
-        return f"Unexpected error in {place}: {type(exc).__name__}. Check the logs."
-    return f"Error inesperado en {where}: {type(exc).__name__}. Revisa los logs."
+    kind = type(exc).__name__
+    return tr(
+        settings,
+        f"Error inesperado en {where}: {kind}. Revisa los logs.",
+        f"Unexpected error in {en_where or where}: {kind}. Check the logs.",
+    )
 
 
 async def _clear_reply_markup(query) -> None:
@@ -216,6 +234,35 @@ class TelegramNotifier(Notifier):
         return message_id
 
 
+class _UpdateLanes(BaseUpdateProcessor):
+    """Atiende las actualizaciones de a una, salvo los comandos que no esperan.
+
+    Un toque en Confirmar dura lo que tarde el portal. `/pausa` no puede quedar en
+    esa fila; lo demás sí, porque cuenta con que lo anterior ya terminó.
+    """
+
+    def __init__(self) -> None:
+        # Las que esperan ocupan un cupo: con un tope bajo frenarían a `/pausa`.
+        super().__init__(max_concurrent_updates=1_000_000)
+        self.immediate: list[CommandHandler] = []
+        self._one_by_one = asyncio.Lock()
+
+    async def do_process_update(
+        self, update: object, coroutine: Awaitable[object]
+    ) -> None:
+        if any(handler.check_update(update) for handler in self.immediate):
+            await coroutine
+            return
+        async with self._one_by_one:
+            await coroutine
+
+    async def initialize(self) -> None:
+        pass
+
+    async def shutdown(self) -> None:
+        pass
+
+
 def _is_owner(update: Update, settings: Settings) -> bool:
     chat = update.effective_chat
     return (
@@ -255,18 +302,101 @@ def within_active_hours(settings: Settings, now: datetime) -> bool:
     return current >= start or current <= end
 
 
-def start_text(settings: Settings) -> str:
+def _limit_text(
+    settings: Settings,
+    portals: PortalRegistry,
+    exc: PortalRateLimited,
+    es: str = "",
+    en: str = "",
+) -> str:
+    """`es` y `en` siguen a la frase cuando el límite es del portal."""
+    wait = limit_wait(exc)
+    label = portals.label(exc.portal)
+    if wait is None:
+        return tr(
+            settings,
+            f"{label} puso un límite de consultas{es}.",
+            f"{label} set a query limit{en}.",
+        )
+    seconds = f"{wait:.0f}"
+    if limit_is_local(exc):
+        return tr(
+            settings,
+            f"límite local, reintenta en {seconds} s.",
+            f"local limit, retry in {seconds} s.",
+        )
     return tr(
         settings,
-        "Ronin listo. /buscar [texto], /hn, /wwr, /himalayas, /jobicy, "
-        "/pythonorg, /workingnomads, /freelancer, /estado, /pausa, "
-        "/reanudar, /nota [texto], /resultado <lead_id> <resultado>, "
-        "/reporte [días]. Mándame un enlace de Upwork o pega el "
-        "texto de un job. Responde a cualquier mensaje sobre un lead para "
-        "conversarlo.",
-        "Ronin ready. /demo pushes the synthetic demo cards. You can also "
-        "send an Upwork link or paste a job description. Reply to any "
-        "message about a lead to talk about it.",
+        f"{label} pidió esperar {seconds}s{es}.",
+        f"{label} asked to wait {seconds}s{en}.",
+    )
+
+
+def start_text(
+    settings: Settings,
+    portals: PortalRegistry | None = None,
+    links: list[str] | None = None,
+    searches: list[str] | None = None,
+) -> str:
+    """La ayuda, con los mismos comandos en los dos idiomas.
+
+    `links` son los portales de los que se puede mandar un enlace y `searches`, los
+    que tienen un comando propio y están en uso.
+    """
+    registry = portals if portals is not None else builtin_registry()
+    if links is None:
+        links = [registry.label(name) for name in registry.names_with(_LINKS)]
+    if searches is None:
+        searches = registry.search_names()
+    # La demo no configura portales: su ayuda no ofrece esos comandos.
+    names = ["demo"] if settings.demo else searches
+    own = "".join(f"/{name}, " for name in names)
+    paste_es, paste_en = "Pega el texto de un job.", "Paste"
+    if links:
+        paste_es = (
+            f"Mándame un enlace de {' o '.join(links)} o pega el texto de un job."
+        )
+        article = "an" if links[0][:1] in "AEIOU" else "a"
+        paste_en = f"Send me {article} {' or '.join(links)} link or paste"
+    return tr(
+        settings,
+        f"Ronin listo. /buscar [texto], {own}/estado, /pausa, "
+        "/reanudar, /nota [texto], /resultado <lead_id> <resultado> "
+        "(enviado|no_enviado si un envío quedó en duda), "
+        f"/reporte [días]. {paste_es} Responde a cualquier mensaje sobre un lead "
+        "para conversarlo.",
+        f"Ronin ready. /buscar [text], {own}/estado, /pausa, "
+        "/reanudar, /nota [text], /resultado <lead_id> <outcome> "
+        "(sent|not_sent if a send is in doubt), "
+        f"/reporte [days]. {paste_en} a job description. Reply to any message about "
+        "a lead to talk about it.",
+    )
+
+
+@dataclass(slots=True)
+class _Startup:
+    """El arranque termina con la primera respuesta buena a getUpdates."""
+
+    answered: bool = False
+    failure: TelegramError | None = None
+
+
+class _UpdatesRequest(HTTPXRequest):
+    def __init__(self, startup: _Startup) -> None:
+        super().__init__(connection_pool_size=1)
+        self._startup = startup
+
+    async def do_request(self, *args, **kwargs) -> tuple[int, bytes]:
+        code, payload = await super().do_request(*args, **kwargs)
+        if code == HTTPStatus.OK:
+            self._startup.answered = True
+        return code, payload
+
+
+def _server_failed(exc: BaseException | None) -> bool:
+    """Un 5xx de Telegram. PTB no guarda el código, solo su frase."""
+    return type(exc) is NetworkError and any(
+        status.phrase in str(exc) for status in HTTPStatus if status >= 500
     )
 
 
@@ -274,22 +404,40 @@ def build_application(
     settings: Settings, service: RoninService, *, scheduling: bool = True
 ) -> Application:
     if not settings.telegram_bot_token or settings.telegram_chat_id is None:
-        raise ServiceError("faltan TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID")
+        raise ServiceError(
+            tr(
+                settings,
+                "faltan TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID; escríbelos en {path}, "
+                "uno por línea como NOMBRE=valor",
+                "TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is missing; write them in "
+                "{path}, one per line as NAME=value",
+                path=settings.config_dir / "telegram.env",
+            )
+        )
 
-    application = Application.builder().token(settings.telegram_bot_token).build()
+    startup = _Startup()
+    lanes = _UpdateLanes()
+    application = (
+        Application.builder()
+        .token(settings.telegram_bot_token)
+        .get_updates_request(_UpdatesRequest(startup))
+        .concurrent_updates(lanes)
+        .build()
+    )
     notifier = TelegramNotifier(application, settings.telegram_chat_id)
     service.notifier = notifier
     application.bot_data["service"] = service
     application.bot_data["notifier"] = notifier
     application.bot_data["editing"] = {}
+    application.bot_data["startup"] = startup
     in_progress: set[tuple[str, int]] = set()
+    pause_replies = asyncio.Lock()
 
     async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         # Un doble toque, o un callback duplicado que reenvía el cliente, llega
-        # como una segunda actualización: python-telegram-bot, al correr sin
-        # concurrent_updates, la procesa después de la primera, así que el guard
-        # en memoria ya no la ve. En main el bloque finally volvía a poner el
-        # teclado original y reactivaba Confirmar.
+        # como una segunda actualización: `_UpdateLanes` la procesa después de la
+        # primera, así que el guard en memoria ya no la ve. En main el bloque finally
+        # volvía a poner el teclado original y reactivaba Confirmar.
         # Por eso el estado del lead, no el guard, decide si ya se envió.
         if not _is_owner(update, settings):
             return
@@ -314,8 +462,10 @@ def build_application(
                 if current.status == "send_unknown":
                     message = tr(
                         settings,
-                        "Ese envío ya está en curso o terminado.",
-                        "That send is already in progress or finished.",
+                        f"No sé si ese envío salió. Revísalo y dímelo con "
+                        f"/resultado {lead_id} enviado o no_enviado.",
+                        "I do not know whether that send went out. Check and tell me "
+                        f"with /resultado {lead_id} sent or not_sent.",
                     )
                 else:
                     message = tr(settings, "Ya se envió.", "Already sent.")
@@ -336,10 +486,8 @@ def build_application(
         restore_markup = False
         clear_markup = False
         original_markup = None
-        answered = False
         try:
             await _answer(query, toast)
-            answered = True
             if lead_id is None:
                 return
             if toast is not None:
@@ -420,35 +568,23 @@ def build_application(
                 await _clear_reply_markup(query)
             elif action == "cancel":
                 await service.cancel(lead_id)
-        except LocalRateLimit as exc:
-            await notifier.send(
-                tr(
-                    settings,
-                    f"límite local, reintenta en {exc.retry_after:.0f} s.",
-                    f"local limit, retry in {exc.retry_after:.0f} s.",
-                )
-            )
-        except OrgUidError:
-            await service.notify_org_uid_once()
-        except AlreadySent as exc:
+        except PortalRateLimited as exc:
+            await notifier.send(_limit_text(settings, service.portals, exc))
+        except PortalAuthNeeded as exc:
+            await service.notify_portal_problem(exc, always=True)
+        except AlreadySent:
             logger.info("callback %s ignorado lead=%s: ya enviado", action, lead_id)
-            if not answered:
-                await _answer(query, str(exc))
             clear_markup = True
         except (LimitRefused, ServiceError) as exc:
             logger.info("callback %s rechazado lead=%s", action, lead_id)
             await notifier.send(
-                tr(settings, "No envío:", "Could not do that:") + f" {exc}"
+                tr(settings, "No envío:", "Could not do that:")
+                + f" {localized(settings, exc)}"
             )
         except Exception as exc:  # noqa: BLE001
-            logger.exception("error inesperado en el callback")
+            log_failure(logger, "error inesperado en el callback", exc)
             await notifier.send(
-                tr(
-                    settings,
-                    _unexpected("el callback", exc),
-                    f"Unexpected error in the callback: "
-                    f"{type(exc).__name__}. Check the logs.",
-                )
+                _unexpected(settings, exc, "el callback", "the callback")
             )
         finally:
             if reserved is not None:
@@ -488,15 +624,18 @@ def build_application(
                 return
             urls = URL_RE.findall(text)
             if urls:
-                if any("upwork.com" in url for url in urls):
+                readable = [url for url in urls if service.portals.for_url(url)]
+                if readable:
+                    url = readable[0]
+                    label = service.portals.label(service.portals.for_url(url))
                     await notifier.send(
                         tr(
                             settings,
-                            "Leyendo job de Upwork…",
-                            "Reading the Upwork job…",
+                            f"Leyendo job de {label}…",
+                            f"Reading the {label} job…",
                         )
                     )
-                    await service.ingest_link(urls[0])
+                    await service.ingest_link(url)
                 else:
                     await notifier.send(
                         tr(
@@ -529,35 +668,26 @@ def build_application(
                 )
                 return
             await service.converse(latest, text)
-        except UpworkAuthError:
-            await service.notify_auth_once()
-        except LocalRateLimit as exc:
+        except PortalAuthNeeded as exc:
+            await service.notify_portal_problem(exc, always=True)
+        except PortalRateLimited as exc:
             await notifier.send(
-                tr(
+                _limit_text(
                     settings,
-                    f"límite local, reintenta en {exc.retry_after:.0f} s.",
-                    f"local limit, retry in {exc.retry_after:.0f} s.",
+                    service.portals,
+                    exc,
+                    "; no reintento ahora",
+                    "; I will not retry now",
                 )
             )
-        except UpworkRateLimit as exc:
+        except (ServiceError, PortalError) as exc:
             await notifier.send(
-                tr(
-                    settings,
-                    f"Upwork pidió esperar {exc.retry_after or 60:.0f}s; "
-                    "no reintento ahora.",
-                    f"Upwork asked to wait {exc.retry_after or 60:.0f}s; "
-                    "I will not retry now.",
-                )
-            )
-        except OrgUidError:
-            await service.notify_org_uid_once()
-        except (ServiceError, UpworkError) as exc:
-            await notifier.send(
-                tr(settings, "No pude procesarlo:", "Could not process it:") + f" {exc}"
+                tr(settings, "No pude procesarlo:", "Could not process it:")
+                + f" {service.portal_error_text(exc)}"
             )
         except Exception as exc:  # noqa: BLE001
-            logger.exception("error inesperado en el mensaje")
-            await notifier.send(_unexpected("el mensaje", exc, settings, "the message"))
+            log_failure(logger, "error inesperado en el mensaje", exc)
+            await notifier.send(_unexpected(settings, exc, "el mensaje", "the message"))
 
     async def on_buscar(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not _is_owner(update, settings):
@@ -577,7 +707,7 @@ def build_application(
             if query:
                 await service.search_query(query)
             else:
-                await service.run_searches(paced=True)
+                await service.run_searches(paced=True, manual=True)
             await _report_search(manual=True)
         except SearchBusy:
             await notifier.send(
@@ -587,33 +717,28 @@ def build_application(
                     "A search is already running; wait for it to finish.",
                 )
             )
-        except UpworkAuthError:
-            await service.notify_auth_once()
-        except LocalRateLimit as exc:
+        except PortalAuthNeeded as exc:
+            await service.notify_portal_problem(exc, always=True)
+        except PortalRateLimited as exc:
+            await notifier.send(_limit_text(settings, service.portals, exc))
+        except PortalError as exc:
+            label = service.portals.label(exc.portal)
             await notifier.send(
-                tr(
-                    settings,
-                    f"límite local, reintenta en {exc.retry_after:.0f} s.",
-                    f"local limit, retry in {exc.retry_after:.0f} s.",
-                )
+                tr(settings, f"Error de {label}:", f"{label} error:")
+                + f" {service.portal_error_text(exc)}"
             )
-        except UpworkRateLimit as exc:
+        except ServiceError as exc:
             await notifier.send(
-                tr(
-                    settings,
-                    f"Upwork pidió esperar {exc.retry_after or 60:.0f}s.",
-                    f"Upwork asked to wait {exc.retry_after or 60:.0f}s.",
-                )
-            )
-        except OrgUidError:
-            await service.notify_org_uid_once()
-        except UpworkError as exc:
-            await notifier.send(
-                tr(settings, "Error de Upwork:", "Upwork error:") + f" {exc}"
+                tr(settings, "No pude buscar:", "Could not search:")
+                + f" {localized(settings, exc)}"
             )
         except Exception as exc:  # noqa: BLE001
-            logger.exception("error inesperado en /buscar")
-            await notifier.send(_unexpected("/buscar", exc, settings))
+            log_failure(logger, "error inesperado en /buscar", exc)
+            await notifier.send(_unexpected(settings, exc, "/buscar"))
+
+    def could_not_search(exc: ServiceError) -> str:
+        prefix = tr(settings, "No pude buscar:", "Could not search:")
+        return f"{prefix} {localized(settings, exc)}"
 
     def _source_handler(name: str):
         async def handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -628,6 +753,13 @@ def build_application(
                     )
                 )
                 return
+            try:
+                service.check_source(name)
+            except ServiceError as exc:
+                await notifier.send(could_not_search(exc))
+                return
+            if context.args:
+                await notifier.send(service.fixed_search_text(name))
             await notifier.send(
                 tr(
                     settings,
@@ -647,12 +779,10 @@ def build_application(
                     )
                 )
             except ServiceError as exc:
-                await notifier.send(
-                    tr(settings, "No pude buscar:", "Could not search:") + f" {exc}"
-                )
+                await notifier.send(could_not_search(exc))
             except Exception as exc:  # noqa: BLE001
-                logger.exception("error inesperado en /%s", name)
-                await notifier.send(_unexpected(f"/{name}", exc, settings))
+                log_failure(logger, f"error inesperado en /{name}", exc)
+                await notifier.send(_unexpected(settings, exc, f"/{name}"))
 
         return handler
 
@@ -664,19 +794,38 @@ def build_application(
     async def on_pausa(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not _is_owner(update, settings):
             return
+        # Sin esperas antes de guardarla: vale desde ya y en el orden en que llegó.
         service.set_paused(True)
-        await notifier.send(tr(settings, "Envío pausado.", "Sending paused."))
+        text = tr(settings, "Envío pausado.", "Sending paused.")
+        if service.send_in_progress:
+            text += " " + tr(
+                settings,
+                "Lo que ya se estaba enviando no lo puedo detener; después de eso no "
+                "sale nada más.",
+                "I cannot stop what was already being sent; nothing else goes out "
+                "after it.",
+            )
+        async with pause_replies:
+            await notifier.send(text)
 
     async def on_reanudar(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not _is_owner(update, settings):
             return
         service.set_paused(False)
-        await notifier.send(tr(settings, "Envío reanudado.", "Sending resumed."))
+        async with pause_replies:
+            await notifier.send(tr(settings, "Envío reanudado.", "Sending resumed."))
 
     async def on_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not _is_owner(update, settings):
             return
-        await notifier.send(start_text(settings))
+        await notifier.send(
+            start_text(
+                settings,
+                service.portals,
+                service.link_labels(),
+                service.search_commands(),
+            )
+        )
 
     async def on_nota(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not _is_owner(update, settings):
@@ -692,7 +841,7 @@ def build_application(
         except ServiceError as exc:
             await notifier.send(
                 tr(settings, "No guardé la nota:", "I did not save the note:")
-                + f" {exc}"
+                + f" {localized(settings, exc)}"
             )
             return
         await notifier.send(tr(settings, "Anotado.", "Noted."))
@@ -717,14 +866,20 @@ def build_application(
                 tr(
                     settings,
                     "Uso: /resultado <lead_id> <resultado> o responde a una tarjeta "
-                    "con /resultado <resultado>.",
+                    "con /resultado <resultado>. Para un envío en duda: /resultado "
+                    "<lead_id> enviado|no_enviado.",
                     "Usage: /resultado <lead_id> <outcome> or reply to a card with "
-                    "/resultado <outcome>.",
+                    "/resultado <outcome>. For a send in doubt: /resultado <lead_id> "
+                    "sent|not_sent.",
                 )
             )
             return
+        settled = settled_send(value)
         try:
-            lead = service.set_outcome_manual(target_id, value)
+            if settled is None:
+                lead = service.set_outcome_manual(target_id, value)
+            else:
+                lead = service.settle_send(target_id, sent=settled)
         except ServiceError as exc:
             await notifier.send(
                 tr(
@@ -732,14 +887,31 @@ def build_application(
                     "No guardé el resultado:",
                     "I did not save the outcome:",
                 )
-                + f" {exc}"
+                + f" {localized(settings, exc)}"
+            )
+            return
+        title = lead.shown_title
+        if settled is not None:
+            await notifier.send(
+                tr(
+                    settings,
+                    f"«{title}» queda como enviada, con la fecha del intento.",
+                    f"“{title}” is now marked as sent, on the day of the attempt.",
+                )
+                if settled
+                else tr(
+                    settings,
+                    f"«{title}» queda como no enviada. No reintento nada.",
+                    f"“{title}” is now marked as not sent. I will not retry it.",
+                )
+                + f" {service.not_sent_hint(lead)}"
             )
             return
         await notifier.send(
             tr(
                 settings,
-                f"Resultado de «{lead.title}»: {lead.outcome}.",
-                f"Outcome for “{lead.title}”: {lead.outcome}.",
+                f"Resultado de «{title}»: {lead.outcome}.",
+                f"Outcome for “{title}”: {lead.outcome}.",
             )
         )
 
@@ -771,89 +943,128 @@ def build_application(
         if service.search_worth_telling:
             return
         if manual:
-            await notifier.send(tr(settings, "Nada relevante.", "Nothing relevant."))
+            if service.last_search_note:
+                await notifier.send(service.last_search_note)
+            else:
+                await notifier.send(
+                    tr(settings, "Nada relevante.", "Nothing relevant.")
+                )
             return
         logger.info("búsqueda sin tarjetas; no aviso por Telegram")
 
-    def _schedule_search_retry(
-        context: ContextTypes.DEFAULT_TYPE, delay: float
-    ) -> None:
-        interval = settings.search_interval_minutes
-        if interval is not None and delay > interval * 60:
-            return
+    def _schedule_search_retry(context: ContextTypes.DEFAULT_TYPE) -> None:
         for job in context.job_queue.get_jobs_by_name("search-retry"):
             job.schedule_removal()
+        delay = service.search_retry_wait()
+        interval = settings.search_interval_minutes
+        if delay is None or (interval is not None and delay > interval * 60):
+            return
         context.job_queue.run_once(
-            run_search, when=timedelta(seconds=delay), name="search-retry"
+            run_search,
+            when=timedelta(seconds=delay),
+            name="search-retry",
+            data={"resume_search": True},
         )
 
     async def run_search(context: ContextTypes.DEFAULT_TYPE) -> None:
-        await run_invitations(context)
+        job = getattr(context, "job", None)
+        data = getattr(job, "data", None) if job is not None else None
+        resume = isinstance(data, dict) and data.get("resume_search") is True
+        # Un reintento solo pasa por los portales que un límite cortó.
+        only = service.take_search_retries() if resume else None
+        if resume and not only:
+            _schedule_search_retry(context)
+            return
+        await run_invitations(only)
         try:
             await service.redeliver_cards()
-            leads = await service.run_searches_if_idle(paced=True)
+            kwargs: dict[str, object] = {"paced": True}
+            if resume:
+                kwargs.update(resume=True, only=only)
+            leads = await service.run_searches_if_idle(**kwargs)
             if leads is not None:
                 await _report_search(manual=False)
-        except UpworkAuthError:
-            await service.notify_auth_once()
-        except LocalRateLimit as exc:
-            _schedule_search_retry(context, max(float(exc.retry_after), 1.0))
-        except UpworkRateLimit as exc:
-            _schedule_search_retry(context, max(float(exc.retry_after or 60), 1.0))
-        except OrgUidError:
-            await service.notify_org_uid_once()
-        except UpworkError as exc:
-            await notifier.send(f"Búsqueda falló: {exc}")
+        except PortalAuthNeeded as exc:
+            await service.notify_portal_problem(exc)
+        except PortalRateLimited as exc:
+            logger.info("búsqueda cortada por un límite de %s s", limit_wait(exc))
+        except PortalError as exc:
+            if not getattr(exc, "told", False):
+                await notifier.send(
+                    tr(
+                        settings,
+                        f"Búsqueda falló: {service.portal_error_text(exc)}",
+                        f"Search failed: {service.portal_error_text(exc)}",
+                    )
+                )
         except Exception as exc:  # noqa: BLE001
-            logger.exception("error inesperado en la búsqueda programada")
-            await notifier.send(_unexpected("la búsqueda programada", exc))
-        await run_client_replies(context)
+            log_failure(logger, "error inesperado en la búsqueda programada", exc)
+            if not getattr(exc, "told", False):
+                await notifier.send(
+                    _unexpected(
+                        settings, exc, "la búsqueda programada", "the scheduled search"
+                    )
+                )
+        finally:
+            _schedule_search_retry(context)
+        await service.notify_waiting_jobs()
+        await run_client_replies(only)
 
-    async def run_invitations(context: ContextTypes.DEFAULT_TYPE) -> None:
+    async def run_invitations(only: Collection[str] | None) -> None:
         try:
-            await service.sync_invitations(paced=True)
-        except UpworkAuthError:
-            await service.notify_auth_once()
-        except LocalRateLimit as exc:
+            await service.sync_invitations(paced=True, only=only)
+        except PortalAuthNeeded as exc:
+            await service.notify_portal_problem(exc)
+        except PortalRateLimited as exc:
             logger.info(
-                "límite local en invitaciones, reintento en %.0f s",
-                float(exc.retry_after),
+                "límite %s en invitaciones, reintento en %s s",
+                "local"
+                if limit_is_local(exc)
+                else f"de {service.portals.label(exc.portal)}",
+                limit_wait(exc),
             )
-        except UpworkRateLimit as exc:
-            logger.info(
-                "límite de Upwork en invitaciones, reintento en %.0f s",
-                float(exc.retry_after or 60),
-            )
-        except OrgUidError:
-            await service.notify_org_uid_once()
-        except UpworkError as exc:
+        except PortalError as exc:
             logger.info("invitaciones fallaron: %s", type(exc).__name__)
         except Exception as exc:  # noqa: BLE001
-            logger.exception("error inesperado al sincronizar invitaciones")
-            await notifier.send(_unexpected("la sincronización de invitaciones", exc))
+            log_failure(logger, "error inesperado al sincronizar invitaciones", exc)
+            if not getattr(exc, "told", False):
+                await notifier.send(
+                    _unexpected(
+                        settings,
+                        exc,
+                        "la sincronización de invitaciones",
+                        "the invitation sync",
+                    )
+                )
 
-    async def run_client_replies(_context: ContextTypes.DEFAULT_TYPE) -> None:
+    async def run_client_replies(only: Collection[str] | None) -> None:
         try:
-            await service.poll_client_replies()
-        except UpworkAuthError:
-            await service.notify_auth_once()
-        except LocalRateLimit as exc:
+            await service.poll_client_replies(only=only)
+        except PortalAuthNeeded as exc:
+            await service.notify_portal_problem(exc)
+        except PortalRateLimited as exc:
             logger.info(
-                "límite local en respuestas de clientes, reintento en %.0f s",
-                float(exc.retry_after),
+                "límite %s en respuestas de clientes, reintento en %s s",
+                "local"
+                if limit_is_local(exc)
+                else f"de {service.portals.label(exc.portal)}",
+                limit_wait(exc),
             )
-        except UpworkRateLimit as exc:
-            logger.info(
-                "límite de Upwork en respuestas de clientes, reintento en %.0f s",
-                float(exc.retry_after or 60),
-            )
-        except OrgUidError:
-            await service.notify_org_uid_once()
-        except UpworkError as exc:
+        except PortalError as exc:
             logger.info("respuestas de clientes fallaron: %s", type(exc).__name__)
         except Exception as exc:  # noqa: BLE001
-            logger.exception("error inesperado al revisar respuestas de clientes")
-            await notifier.send(_unexpected("las respuestas de clientes", exc))
+            log_failure(
+                logger, "error inesperado al revisar respuestas de clientes", exc
+            )
+            if not getattr(exc, "told", False):
+                await notifier.send(
+                    _unexpected(
+                        settings,
+                        exc,
+                        "las respuestas de clientes",
+                        "the client replies",
+                    )
+                )
 
     async def run_tick(context: ContextTypes.DEFAULT_TYPE) -> None:
         now = datetime.now(ZoneInfo(settings.timezone))
@@ -864,18 +1075,27 @@ def build_application(
     async def run_maintenance(context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
             await service.maintenance()
-        except UpworkError:
-            pass
+        except PortalError as exc:
+            logger.info("mantenimiento incompleto: %s", type(exc).__name__)
         except Exception as exc:  # noqa: BLE001
-            logger.exception("error inesperado en el mantenimiento programado")
-            await notifier.send(_unexpected("el mantenimiento programado", exc))
+            log_failure(logger, "error inesperado en el mantenimiento programado", exc)
+            await notifier.send(
+                _unexpected(
+                    settings,
+                    exc,
+                    "el mantenimiento programado",
+                    "the scheduled maintenance",
+                )
+            )
 
     async def run_weekly_report(context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
             await notifier.send(service.report())
         except Exception as exc:  # noqa: BLE001
-            logger.exception("error inesperado en el reporte semanal")
-            await notifier.send(_unexpected("el reporte semanal", exc))
+            log_failure(logger, "error inesperado en el reporte semanal", exc)
+            await notifier.send(
+                _unexpected(settings, exc, "el reporte semanal", "the weekly report")
+            )
 
     async def on_startup(application: Application) -> None:
         try:
@@ -888,44 +1108,44 @@ def build_application(
                     "I could not check pending sends on startup.",
                 )
             )
+        await service.tell_switch_problems()
 
     async def on_error(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        if update is None and isinstance(context.error, NetworkError):
+        error = context.error
+        if (
+            update is None
+            and not startup.answered
+            and (isinstance(error, Conflict) or _server_failed(error))
+        ):
+            # poll() lo dice en una línea. Si la aplicación todavía no corre no se
+            # puede detener: PTB reintenta y, si vuelve a fallar, se detiene ahí.
+            if application.running:
+                startup.failure = error
+                application.stop_running()
+            return
+        if update is None and isinstance(error, NetworkError):
             # Corte de red del polling: PTB reintenta solo, no avisar.
             logger.warning(
                 "corte de red en el polling de Telegram: %s",
                 type(context.error).__name__,
             )
             return
-        logger.error(
-            "error no manejado en el bot",
-            exc_info=context.error,
-        )
-        await notifier.send(_unexpected("el bot", context.error, settings, "the bot"))
+        log_failure(logger, "error no manejado en el bot", context.error)
+        await notifier.send(_unexpected(settings, context.error, "el bot", "the bot"))
 
-    application.add_handler(CommandHandler("start", on_start))
-    application.add_handler(CommandHandler("help", on_start))
+    lanes.immediate = [
+        CommandHandler("start", on_start),
+        CommandHandler("help", on_start),
+        CommandHandler("estado", on_estado),
+        CommandHandler("pausa", on_pausa),
+        CommandHandler("reanudar", on_reanudar),
+    ]
+    application.add_handlers(lanes.immediate)
     application.add_handler(CommandHandler("buscar", on_buscar, block=False))
-    application.add_handler(CommandHandler("hn", _source_handler("hn"), block=False))
-    application.add_handler(CommandHandler("wwr", _source_handler("wwr"), block=False))
-    application.add_handler(
-        CommandHandler("himalayas", _source_handler("himalayas"), block=False)
-    )
-    application.add_handler(
-        CommandHandler("jobicy", _source_handler("jobicy"), block=False)
-    )
-    application.add_handler(
-        CommandHandler("pythonorg", _source_handler("pythonorg"), block=False)
-    )
-    application.add_handler(
-        CommandHandler("workingnomads", _source_handler("workingnomads"), block=False)
-    )
-    application.add_handler(
-        CommandHandler("freelancer", _source_handler("freelancer"), block=False)
-    )
-    application.add_handler(CommandHandler("estado", on_estado))
-    application.add_handler(CommandHandler("pausa", on_pausa))
-    application.add_handler(CommandHandler("reanudar", on_reanudar))
+    for name in service.portals.search_names():
+        application.add_handler(
+            CommandHandler(name, _source_handler(name), block=False)
+        )
     application.add_handler(CommandHandler("nota", on_nota))
     application.add_handler(CommandHandler("resultado", on_resultado))
     application.add_handler(CommandHandler("reporte", on_reporte))
@@ -961,8 +1181,77 @@ def build_application(
 
 
 def run(settings: Settings, service: RoninService) -> None:
-    application = build_application(settings, service)
-    application.run_polling()
+    poll(build_application(settings, service), settings)
 
 
-__all__ = ["TelegramNotifier", "build_application", "run", "start_text"]
+def poll(application: Application, settings: Settings) -> None:
+    """Atiende el bot. Un arranque fallido es un ServiceError de una línea."""
+
+    startup = application.bot_data.setdefault("startup", _Startup())
+
+    def running(record: logging.LogRecord) -> bool:
+        return application.running and startup.failure is None
+
+    def answered(record: logging.LogRecord) -> bool:
+        return startup.answered
+
+    # Durante el arranque, PTB registra el mismo error con su traceback.
+    quiet = (
+        ("telegram.ext", running),
+        ("telegram.ext.Updater", running),
+        ("telegram.request.BaseRequest", answered),
+    )
+    for name, rule in quiet:
+        logging.getLogger(name).addFilter(rule)
+    try:
+        application.run_polling()
+        if startup.failure is not None:
+            raise startup.failure
+    except InvalidToken:
+        # Su texto trae el token entero.
+        raise ServiceError(
+            tr(
+                settings,
+                "Telegram no reconoce el token del bot: pide uno nuevo a @BotFather y "
+                "cambia TELEGRAM_BOT_TOKEN",
+                "Telegram does not recognize the bot token: get a new one from "
+                "@BotFather and change TELEGRAM_BOT_TOKEN",
+            )
+        ) from None
+    except Conflict:
+        raise ServiceError(
+            tr(
+                settings,
+                "otra copia de Ronin ya atiende este bot (Telegram respondió 409): "
+                "detén esa copia o usa otro TELEGRAM_BOT_TOKEN",
+                "another copy of Ronin is already serving this bot (Telegram answered "
+                "409): stop that copy or use another TELEGRAM_BOT_TOKEN",
+            )
+        ) from None
+    except NetworkError as exc:
+        if _server_failed(exc):
+            raise ServiceError(
+                tr(
+                    settings,
+                    "Telegram respondió con un error de su servidor (5xx): espera unos "
+                    "minutos y vuelve a correr",
+                    "Telegram answered with a server error (5xx): wait a few minutes "
+                    "and run again",
+                )
+            ) from None
+        kind = type(exc).__name__
+        raise ServiceError(
+            tr(
+                settings,
+                f"no se pudo conectar con Telegram ({kind}): revisa la red y vuelve a "
+                "correr",
+                f"Telegram could not be reached ({kind}): check the network and run "
+                "again",
+            )
+        ) from None
+    finally:
+        for name, rule in quiet:
+            logging.getLogger(name).removeFilter(rule)
+
+
+__all__ = ["TelegramNotifier", "build_application", "poll", "run", "start_text"]

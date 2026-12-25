@@ -25,7 +25,10 @@ def _valid_config(tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
     config.mkdir()
     data.mkdir()
     shutil.copy(REPO / "config" / "rubric.yaml", config / "rubric.yaml")
-    shutil.copy(REPO / "config" / "searches.yaml", config / "searches.yaml")
+    # Con búsquedas de Upwork: sin ellas `check` no mira su sesión.
+    shutil.copy(
+        REPO / "examples" / "searches" / "software.yaml", config / "searches.yaml"
+    )
     (config / "telegram.env").write_text(
         "TELEGRAM_BOT_TOKEN=x\nTELEGRAM_CHAT_ID=1\n", encoding="utf-8"
     )
@@ -35,7 +38,7 @@ def _valid_config(tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
         "Desarrollador senior Python, hechos verificados.", encoding="utf-8"
     )
     fd = os.open(config / "data.key", os.O_WRONLY | os.O_CREAT, 0o600)
-    os.write(fd, b"x" * 44 + b"\n")
+    os.write(fd, b"A" * 43 + b"=\n")
     os.close(fd)
     binary = _fake_binary(tmp_path)
     monkeypatch.setenv("RONIN_CONFIG_DIR", str(config))
@@ -98,11 +101,11 @@ def test_dotenv_is_gitignored():
     assert ".env" in {line.strip() for line in gitignore}
 
 
-def test_compose_fails_when_claude_binary_is_unset():
+def test_compose_starts_without_claude_binary():
     volumes = _compose()["services"]["ronin"]["volumes"]
     mounts = [volume for volume in volumes if volume.endswith(":/claude/claude:ro")]
     assert len(mounts) == 1
-    assert "${CLAUDE_BINARY:?set CLAUDE_BINARY in .env}" in mounts[0]
+    assert mounts[0] == "${CLAUDE_BINARY:-/dev/null}:/claude/claude:ro"
 
 
 def test_container_claude_binary_comes_from_environment():

@@ -10,8 +10,11 @@ import pytest
 
 from ronin.llm import LlmError
 from ronin.models import Lead
+from ronin.portals.base import Capability, Portal, PortalInfo
+from ronin.portals.registry import builtin_registry
 from ronin.rubric import RubricError, validate_email_draft
-from ronin.service import EXTERNAL_SOURCES
+from ronin.service import ServiceError
+from ronin.service.common import LimitRefused
 from tests.conftest import build_env, email_draft_payload, job_raw, score_payload
 
 AI_LINE = (
@@ -35,12 +38,16 @@ def _write_smtp(env, *, password: str = "s3cret") -> None:
 
 
 def _email_lead(
-    env, *, subject: str = "Python automation", recipient: str | None = None
+    env,
+    *,
+    subject: str = "Python automation",
+    recipient: str | None = None,
+    job_id: str = "comment-1",
 ):
     lead = Lead(
         id=None,
         source="hn",
-        job_id="comment-1",
+        job_id=job_id,
         status="carded",
         title="Acme backend",
         url="https://news.ycombinator.com/item?id=1",
@@ -64,10 +71,10 @@ class FakeSmtp:
         self.quit_called = False
         FakeSmtp.instances.append(self)
 
-    def ehlo(self) -> None:
-        pass
+    def ehlo(self) -> tuple[int, bytes]:
+        return 250, b"ok"
 
-    def starttls(self) -> None:
+    def starttls(self, context=None) -> None:
         pass
 
     def login(self, user, password) -> None:
@@ -135,7 +142,7 @@ async def test_external_job_stores_contact_and_uses_email_draft(monkeypatch) -> 
     async def fake_fetch(http, config):
         return [job]
 
-    monkeypatch.setattr("ronin.service.fetch_hn", fake_fetch)
+    monkeypatch.setattr("ronin.portals.hn.fetch_hn", fake_fetch)
     leads = await env.service.run_source_now("hn")
     assert len(leads) == 1
     assert leads[0].contact_email == "jobs@acme.test"
@@ -159,7 +166,7 @@ async def test_email_draft_receives_allowed_links(monkeypatch) -> None:
     async def fake_fetch(http, config):
         return [job]
 
-    monkeypatch.setattr("ronin.service.fetch_hn", fake_fetch)
+    monkeypatch.setattr("ronin.portals.hn.fetch_hn", fake_fetch)
     await env.service.run_source_now("hn")
 
     assert env.llm.email_draft_links == [["https://github.com/owner"]]
@@ -179,7 +186,7 @@ async def test_manual_flow_without_email(monkeypatch) -> None:
     async def fake_fetch(http, config):
         return [job]
 
-    monkeypatch.setattr("ronin.service.fetch_hn", fake_fetch)
+    monkeypatch.setattr("ronin.portals.hn.fetch_hn", fake_fetch)
     lead = (await env.service.run_source_now("hn"))[0]
     assert lead.contact_email is None
     prepared = await env.service.prepare(lead.id, 1)
@@ -246,6 +253,247 @@ async def test_live_auth_failure_is_failed_without_retry() -> None:
     assert len(AuthFailSmtp.instances) == 1
 
 
+async def _failed_email(env, *, automatic: bool = False) -> Lead:
+    """Un lead cuyo correo no salió porque el servidor rechazó el login."""
+    _write_smtp(env)
+    env.service.smtp_factory = AuthFailSmtp
+    lead = _email_lead(env)
+    await env.service.prepare(lead.id, 1)
+    failed = await env.service.confirm(lead.id, 1, automatic=automatic)
+    assert failed.status == "failed"
+    env.service.smtp_factory = FakeSmtp
+    FakeSmtp.instances.clear()
+    return failed
+
+
+def _sent_messages() -> int:
+    return sum(len(smtp.sent) for smtp in FakeSmtp.instances)
+
+
+@pytest.mark.parametrize(
+    ("language", "text", "button"),
+    [
+        ("es", "Puedes prepararlo de nuevo.", "Preparar envío"),
+        ("en", "You can prepare it again.", "Prepare proposal"),
+    ],
+)
+async def test_failed_email_offers_to_prepare_it_again(
+    tmp_path, language, text, button
+) -> None:
+    env = build_env(tmp_path, mode="live")
+    env.settings.ui_language = language
+    lead = await _failed_email(env)
+    assert env.notifier.messages[-1].endswith(text)
+    assert env.notifier.buttons[-1] == [[(button, f"prepare:{lead.id}")]]
+
+
+async def test_automatic_failed_email_says_which_lead_it_was(
+    tmp_path, monkeypatch
+) -> None:
+    env = build_env(tmp_path, mode="live")
+    monkeypatch.setattr(env.service, "_auto_send_hold", lambda lead: None)
+    lead = await _failed_email(env, automatic=True)
+    assert env.notifier.messages[-1].startswith(f"*{lead.title}* · ")
+    assert env.notifier.buttons[-1] == [[("Preparar envío", f"prepare:{lead.id}")]]
+
+
+async def test_failed_email_prepared_again_is_sent_once(tmp_path) -> None:
+    env = build_env(tmp_path, mode="live")
+    lead = await _failed_email(env)
+
+    assert (await env.service.start_prepare(lead.id, 1)).status == "preview_ready"
+    # El segundo toque del botón no prepara otra vez, y nada sale sin confirmar.
+    await env.service.start_prepare(lead.id, 1)
+    assert "Ya está preparado" in env.notifier.messages[-1]
+    assert _sent_messages() == 0
+
+    await asyncio.gather(
+        env.service.confirm(lead.id, 1), env.service.confirm(lead.id, 1)
+    )
+    assert env.db.get_lead(lead.id).status == "sent"
+    with pytest.raises(ServiceError, match="sent"):
+        await env.service.start_prepare(lead.id, 1)
+    await env.service.confirm(lead.id, 1)
+    assert _sent_messages() == 1
+
+
+async def test_failed_email_in_english_can_be_prepared_again(tmp_path) -> None:
+    env = build_env(tmp_path, mode="live")
+    env.settings.ui_language = "en"
+    lead = await _failed_email(env)
+    assert lead.last_error == "email: SMTP authentication rejected"
+    assert (await env.service.start_prepare(lead.id, 1)).status == "preview_ready"
+
+
+async def test_failed_email_prepared_again_still_has_the_30_day_check(tmp_path) -> None:
+    env = build_env(tmp_path, mode="live")
+    lead = await _failed_email(env)
+    other = Lead(id=None, source="hn", job_id="otro", contact_email="jobs@acme.test")
+    env.db.add_lead(other)
+    other.status, other.sent_at = "sent", datetime.now(UTC)
+    env.db.update_lead(other)
+
+    await env.service.prepare(lead.id, 1)
+    await env.service.confirm(lead.id, 1)
+    assert "últimos 30 días" in env.notifier.messages[-1]
+    assert _sent_messages() == 0
+
+
+async def test_failed_email_prepared_again_still_has_the_daily_limit(tmp_path) -> None:
+    env = build_env(tmp_path, mode="live")
+    lead = await _failed_email(env)
+    await env.service.prepare(lead.id, 1)
+    env.service.rubric.raw["limits"]["proposals_per_day"] = 0
+    with pytest.raises(LimitRefused, match="límite diario"):
+        await env.service.confirm(lead.id, 1)
+    assert _sent_messages() == 0
+
+
+async def test_failed_email_stays_failed_if_the_preview_breaks(
+    tmp_path, monkeypatch
+) -> None:
+    env = build_env(tmp_path, mode="live")
+    lead = await _failed_email(env)
+    saved: list[str] = []
+    update = env.db.update_lead
+
+    def record(changed: Lead) -> None:
+        saved.append(changed.status)
+        update(changed)
+
+    monkeypatch.setattr(env.db, "update_lead", record)
+    monkeypatch.setattr(type(env.settings), "is_live", property(lambda self: 1 / 0))
+    with pytest.raises(ZeroDivisionError):
+        await env.service.prepare(lead.id, 1)
+    assert env.db.get_lead(lead.id).status == "failed"
+
+    monkeypatch.undo()
+    monkeypatch.setattr(env.db, "update_lead", record)
+    await env.service.prepare(lead.id, 1)
+    assert saved == ["preview_ready"]
+
+
+@pytest.mark.parametrize("how", [{"automatic": True}, {"auto_send": True}])
+async def test_failed_email_is_never_prepared_automatically(tmp_path, how) -> None:
+    env = build_env(tmp_path, mode="live")
+    lead = await _failed_email(env)
+    with pytest.raises(ServiceError, match="estado failed"):
+        await env.service.prepare(lead.id, None, **how)
+    assert env.db.get_lead(lead.id).status == "failed"
+    assert _sent_messages() == 0
+
+
+@pytest.mark.parametrize(
+    ("status", "changes"),
+    [
+        ("send_unknown", {}),
+        ("failed", {"source": "upwork"}),
+        ("failed", {"source": "pasted"}),
+        ("failed", {"source": "freelancer"}),
+        ("failed", {"contact_email": None}),
+        # Un portal que ya no está instalado: no se sabe por dónde iba.
+        ("failed", {"source": "acme"}),
+        # Falló, pero no al mandar un correo.
+        ("failed", {"last_error": "error al enviar la oferta: Timeout"}),
+        ("failed", {"last_error": None}),
+    ],
+)
+async def test_other_unsent_leads_are_not_prepared_again(
+    tmp_path, status, changes
+) -> None:
+    env = build_env(tmp_path, mode="live")
+    fields = {
+        "source": "hn",
+        "contact_email": "jobs@acme.test",
+        "last_error": "email: autenticación SMTP rechazada",
+        "title": "Aviso",
+        **changes,
+    }
+    lead = Lead(id=None, job_id="1", **fields)
+    env.db.add_lead(lead)
+    lead.status = status
+    env.db.update_lead(lead)
+    _purge(env)
+    with pytest.raises(ServiceError, match=f"estado {status}"):
+        await env.service.prepare(lead.id, 1)
+    assert env.db.get_lead(lead.id).status == status
+
+
+def _purge(env) -> None:
+    env.db.purge_derived(datetime.now(UTC) + timedelta(hours=1))
+
+
+async def test_failed_email_of_an_installed_read_only_portal_can_be_retried(
+    tmp_path,
+) -> None:
+    env = build_env(tmp_path, mode="live")
+    reader = type(
+        "Reader",
+        (Portal,),
+        {
+            "info": PortalInfo(
+                name="acme", label="Acme", capabilities=frozenset({Capability.SEARCH})
+            )
+        },
+    )
+    env.service.portals.register(reader)
+    lead = await _failed_email(env)
+    lead.source = "acme"
+    env.db.connection.execute("UPDATE leads SET source='acme' WHERE id=?", (lead.id,))
+    env.db.connection.commit()
+    _purge(env)
+    assert (await env.service.prepare(lead.id, 1)).status == "preview_ready"
+
+
+@pytest.mark.parametrize("failed", [True, False])
+async def test_an_email_prepared_after_the_purge_keeps_its_subject(
+    tmp_path, failed
+) -> None:
+    env = build_env(tmp_path, mode="live")
+    _write_smtp(env)
+    env.service.smtp_factory = FakeSmtp
+    lead = await _failed_email(env) if failed else _email_lead(env)
+    _purge(env)
+    assert env.db.get_lead(lead.id).title == ""
+
+    await env.service.prepare(lead.id, 1)
+    assert "Asunto: Python automation\n" in env.notifier.messages[-1]
+    # Y si la purga pasa entre la vista previa y el toque.
+    _purge(env)
+    sent = await env.service.confirm(lead.id, 1)
+    assert sent.status == "sent"
+    [message] = [m for smtp in FakeSmtp.instances for m in smtp.sent]
+    assert message["Subject"] == "Python automation"
+    assert env.db.get_lead(lead.id).last_error is None
+
+
+@pytest.mark.parametrize(
+    ("language", "text"),
+    [("es", "ya no tiene asunto"), ("en", "no longer has a subject")],
+)
+@pytest.mark.parametrize("mode", ["live", "dry_run"])
+async def test_an_email_without_a_subject_is_refused(
+    tmp_path, mode, language, text
+) -> None:
+    env = build_env(tmp_path, mode=mode)
+    env.settings.ui_language = language
+    _write_smtp(env)
+    env.service.smtp_factory = FakeSmtp
+    # Como los que purgó una versión anterior.
+    lead = _email_lead(env, subject="")
+    ready = _email_lead(env, subject="", job_id="comment-2")
+    await env.service.prepare(ready.id, 1)
+    _purge(env)
+
+    with pytest.raises(ServiceError, match=text):
+        await env.service.prepare(lead.id, 1)
+    assert env.db.get_lead(lead.id).status == "carded"
+    with pytest.raises(ServiceError, match=text):
+        await env.service.confirm(ready.id, 1)
+    assert env.db.get_lead(ready.id).status == "preview_ready"
+    assert not FakeSmtp.instances
+
+
 async def test_live_refused_recipient_is_failed() -> None:
     env = build_env(Path(tempfile.mkdtemp()), mode="live")
     _write_smtp(env)
@@ -266,6 +514,10 @@ async def test_live_error_after_data_is_send_unknown() -> None:
     confirmed = await env.service.confirm(lead.id, 1)
     assert confirmed.status == "send_unknown"
     assert len(DataFailSmtp.instances) == 1
+    assert env.notifier.messages[-1].endswith(
+        "No reintento. Mira la carpeta de enviados y dímelo: "
+        f"`/resultado {lead.id} enviado` o `/resultado {lead.id} no_enviado`."
+    )
 
 
 async def test_duplicate_recipient_refused() -> None:
@@ -341,9 +593,20 @@ async def test_logs_do_not_leak_email_subject_body_or_password(
 
 
 def test_external_sources_constant() -> None:
-    assert {"hn", "wwr", "himalayas", "jobicy", "pythonorg", "workingnomads"} == (
-        EXTERNAL_SOURCES
-    )
+    registry = builtin_registry()
+    assert {
+        portal.info.name
+        for portal in registry
+        if registry.applies_outside(portal.info.name)
+    } == {
+        "hn",
+        "wwr",
+        "himalayas",
+        "jobicy",
+        "pythonorg",
+        "workingnomads",
+        "contractsfinder",
+    }
 
 
 @pytest.mark.parametrize("source", ["hn", "wwr", "pythonorg"])
@@ -849,7 +1112,7 @@ async def test_email_preview_warns_when_a_link_was_removed(monkeypatch) -> None:
     async def fake_fetch(http, config):
         return [job]
 
-    monkeypatch.setattr("ronin.service.fetch_hn", fake_fetch)
+    monkeypatch.setattr("ronin.portals.hn.fetch_hn", fake_fetch)
     lead = (await env.service.run_source_now("hn"))[0]
     await env.service.prepare(lead.id, 1)
 

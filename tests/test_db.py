@@ -59,7 +59,7 @@ def test_claim_preview_is_atomic(tmp_path) -> None:
 def test_daily_counter_uses_the_given_timezone_day(tmp_path) -> None:
     db = Database(tmp_path / "db.sqlite3")
     make_sent(db, "late-local", sent_at=datetime(2026, 1, 2, 2, 0, tzinfo=UTC))
-    local_day = datetime(2026, 1, 1, 12, 0, tzinfo=ZoneInfo("America/Santiago"))
+    local_day = datetime(2026, 1, 1, 12, 0, tzinfo=ZoneInfo("Etc/GMT+3"))
     assert db.sent_count_on(local_day) == 1
 
 
@@ -175,3 +175,102 @@ def test_rejected_drafts_store_filter_and_purge(tmp_path) -> None:
     assert len(limited) == 1
     assert db.purge_rejected_drafts(now - timedelta(days=30)) == 1
     assert len(db.list_rejected_drafts()) == 2
+
+
+def test_cards_since_counts_distinct_leads(tmp_path) -> None:
+    db = Database(tmp_path / "db.sqlite3")
+    lead = Lead(id=None, source="upwork", job_id="card-job")
+    db.add_lead(lead)
+    now = datetime.now(UTC)
+    db.record_message(1, lead.id, now)
+    db.record_message(2, lead.id, now)
+
+    assert db.cards_since(now - timedelta(minutes=1)) == 1
+
+
+def _set_dates(db: Database, lead: Lead, *, updated_at: datetime) -> None:
+    """Deja la fila como la guardaba la versión anterior: sin fecha de envío."""
+    db.connection.execute(
+        "UPDATE leads SET sent_at=NULL, updated_at=? WHERE id=?",
+        (updated_at.isoformat(), lead.id),
+    )
+    db.connection.commit()
+
+
+def _counts(db: Database, day: datetime) -> tuple[int, dict[str, int], int, int]:
+    start = day.replace(hour=0, minute=0, second=0, microsecond=0)
+    end = start + timedelta(days=1)
+    return (
+        db.sent_count_on(day),
+        db.sent_by_source_on(day),
+        db.sent_by_source_between("upwork", start, end),
+        db.connects_used_between(start, end),
+    )
+
+
+def test_unknown_send_from_an_installed_database_counts_on_its_day(tmp_path) -> None:
+    path = tmp_path / "db.sqlite3"
+    now = datetime.now(UTC)
+    old = now - timedelta(days=70)
+    db = Database(path)
+    lead = db.add_lead(
+        Lead(
+            id=None,
+            source="upwork",
+            job_id="old",
+            status="send_unknown",
+            connects_cost=8,
+        )
+    )
+    _set_dates(db, lead, updated_at=old)
+    db.close()
+
+    db = Database(path)
+
+    assert _counts(db, now) == (0, {}, 0, 0)
+    assert _counts(db, old) == (1, {"upwork": 1}, 1, 8)
+    # Editar el lead mueve `updated_at`, no el día del intento.
+    db.update_lead(db.get_lead(lead.id))
+    assert _counts(db, now) == (0, {}, 0, 0)
+    assert _counts(db, old) == (1, {"upwork": 1}, 1, 8)
+
+
+def test_unknown_send_of_today_counts_today(tmp_path) -> None:
+    db = Database(tmp_path / "db.sqlite3")
+    lead = db.add_lead(
+        Lead(id=None, source="upwork", job_id="u", status="sending", connects_cost=8)
+    )
+    db.set_status(lead, "send_unknown")
+    now = datetime.now(UTC)
+    # Con la hora del intento: a medianoche `now` ya podría ser otro día.
+    assert _counts(db, lead.sent_at) == (1, {"upwork": 1}, 1, 8)
+    assert now - lead.sent_at < timedelta(minutes=5)
+
+
+def test_a_send_in_progress_counts_whatever_its_date(tmp_path) -> None:
+    db = Database(tmp_path / "db.sqlite3")
+    now = datetime.now(UTC)
+    lead = db.add_lead(
+        Lead(id=None, source="upwork", job_id="s", status="sending", connects_cost=8)
+    )
+    _set_dates(db, lead, updated_at=now - timedelta(days=70))
+    assert _counts(db, now) == (1, {"upwork": 1}, 1, 8)
+
+
+def test_recovered_send_keeps_the_time_it_was_claimed(tmp_path) -> None:
+    db = Database(tmp_path / "db.sqlite3")
+    lead = db.add_lead(
+        Lead(id=None, source="upwork", job_id="r", status="preview_ready")
+    )
+    claimed = datetime.now(UTC) - timedelta(days=3)
+    assert db.claim_for_sending(lead.id, "key", claimed)
+    db.recover_sending()
+    assert db.get_lead(lead.id).sent_at == claimed
+
+
+def test_a_failed_send_forgets_the_attempt_date(tmp_path) -> None:
+    db = Database(tmp_path / "db.sqlite3")
+    lead = db.add_lead(Lead(id=None, source="upwork", job_id="f", status="sending"))
+    db.set_status(lead, "send_unknown")
+    db.set_status(lead, "failed")
+    assert db.get_lead(lead.id).sent_at is None

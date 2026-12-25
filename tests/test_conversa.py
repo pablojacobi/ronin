@@ -37,7 +37,7 @@ def preview(
 
 
 async def _ingest(env, **overrides) -> Lead:
-    return await env.service.ingest_job(job_raw(**overrides))
+    return await env.service.ingest_job(job_raw(**overrides), source="upwork")
 
 
 # ----------------------------------------------------------------------
@@ -58,12 +58,14 @@ async def test_fixed_job_draft_proposes_milestones(env) -> None:
     assert stored.milestones == lead.milestones
 
 
-async def test_fixed_job_without_draft_milestones_uses_english_fallback(env) -> None:
+async def test_fixed_job_without_draft_milestones_falls_back_in_spanish(
+    env,
+) -> None:
     env.llm.draft_data = draft_payload(milestones=[])
     lead = await _ingest(env)
     assert [item["description"] for item in lead.milestones] == [
-        "Verifiable first milestone",
-        "Final delivery",
+        "Primer tramo verificable",
+        "Entrega final",
     ]
     assert round(sum(item["amount"] for item in lead.milestones), 2) == 500
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from ronin.db import Database
-from ronin.upwork.client import (
+from ronin.portals.upwork.client import (
     NETWORK_BACKOFF_SECONDS,
     OrgUidError,
     UpworkAuthError,
@@ -12,8 +12,8 @@ from ronin.upwork.client import (
     UpworkPolicyError,
     UpworkRateLimit,
 )
-from ronin.upwork.oauth import CredentialsError, McpToolError
-from ronin.upwork.ratelimit import LocalRateLimit, RateLimiter
+from ronin.portals.upwork.oauth import CredentialsError, McpToolError
+from ronin.portals.upwork.ratelimit import LocalRateLimit, RateLimiter
 from tests.conftest import FakeMcp, nested_task_group
 
 
@@ -209,7 +209,7 @@ async def test_nested_group_uses_first_tool_error_among_leaves(tmp_path) -> None
 
 
 def _no_network_wait(monkeypatch) -> list[float]:
-    from ronin.upwork import client as client_mod
+    from ronin.portals.upwork import client as client_mod
 
     delays: list[float] = []
 
@@ -546,7 +546,10 @@ async def test_injected_sleep_handles_backoff(tmp_path) -> None:
 async def test_permission_and_closed_job_errors_are_not_retried(
     tmp_path, monkeypatch
 ) -> None:
-    from ronin.upwork.client import is_job_closed_or_private, is_transient_upwork_error
+    from ronin.portals.upwork.client import (
+        is_job_closed_or_private,
+        is_transient_upwork_error,
+    )
 
     delays = _no_network_wait(monkeypatch)
     mcp = FakeMcp()
@@ -584,7 +587,10 @@ async def test_permission_and_closed_job_errors_are_not_retried(
 async def test_payment_terms_error_is_transient_and_retried_then_succeeds(
     tmp_path, monkeypatch, code: str
 ) -> None:
-    from ronin.upwork.client import is_job_closed_or_private, is_transient_upwork_error
+    from ronin.portals.upwork.client import (
+        is_job_closed_or_private,
+        is_transient_upwork_error,
+    )
 
     delays = _no_network_wait(monkeypatch)
     mcp = FakeMcp()
@@ -780,7 +786,7 @@ async def test_search_page_logs_missing_cursor_keys_once(tmp_path, caplog) -> No
 
 
 def test_proposal_nodes_unwraps_vendor_edges_and_accepts_flat_shapes() -> None:
-    from ronin.upwork.client import _page_info, _proposal_nodes
+    from ronin.portals.upwork.client import _page_info, _proposal_nodes
 
     node = {"id": "p1", "status": {"status": "Accepted"}}
     payload = {

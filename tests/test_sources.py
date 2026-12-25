@@ -9,22 +9,13 @@ import httpx
 
 from ronin.http import Http, HttpError
 from ronin.jobs import normalize_job
-from ronin.sources import (
-    fetch_himalayas,
-    fetch_hn,
-    fetch_jobicy,
-    fetch_pythonorg,
-    fetch_workingnomads,
-    fetch_wwr,
-    html_to_text,
-    parse_himalayas,
-    parse_hn_thread,
-    parse_jobicy,
-    parse_pythonorg_feed,
-    parse_workingnomads,
-    parse_wwr_feed,
-    prefilter_hn,
-)
+from ronin.portals.himalayas import fetch_himalayas, parse_himalayas
+from ronin.portals.hn import fetch_hn, parse_hn_thread, prefilter_hn
+from ronin.portals.jobicy import fetch_jobicy, parse_jobicy
+from ronin.portals.parsing import html_to_text
+from ronin.portals.pythonorg import fetch_pythonorg, parse_pythonorg_feed
+from ronin.portals.workingnomads import fetch_workingnomads, parse_workingnomads
+from ronin.portals.wwr import fetch_wwr, parse_wwr_feed
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -350,7 +341,7 @@ def _wwr_transport(broken: set[str]) -> httpx.MockTransport:
 
 async def test_fetch_wwr_one_feed_failing_keeps_the_others(caplog) -> None:
     http = Http(transport=_wwr_transport({"b.test"}))
-    with caplog.at_level("WARNING", logger="ronin.sources"):
+    with caplog.at_level("WARNING", logger="ronin.portals.wwr"):
         jobs = await fetch_wwr(http, {"feeds": WWR_FEEDS, "contract_only": True})
     assert [job["id"].rsplit("/", 1)[-1] for job in jobs] == [
         "acme-python",
@@ -378,22 +369,23 @@ async def test_fetch_wwr_all_feeds_failing_raises() -> None:
 def test_parse_himalayas_hourly_rate_and_application_link() -> None:
     jobs = parse_himalayas(_fixture("himalayas.json"))
     assert [job["id"] for job in jobs] == [
-        "https://himalayas.app/companies/elitebrain/jobs/software-developer-remote",
-        "https://himalayas.app/companies/arista-networks/jobs/"
-        "software-engineer-platform-team-c-on-linux-fully-remote",
+        "https://himalayas.app/companies/example-library/jobs/"
+        "catalogue-developer-remote",
+        "https://himalayas.app/companies/example-greenhouses/jobs/"
+        "firmware-engineer-sensors",
     ]
     hourly = jobs[0]
     assert hourly["url"] == (
-        "https://himalayas.app/companies/elitebrain/jobs/"
-        "software-developer-remote?utm_source=api"
+        "https://himalayas.app/companies/example-library/jobs/"
+        "catalogue-developer-remote?utm_source=api"
     )
     assert hourly["job_type"] == "hourly"
-    assert hourly["budget"] == "65-120 USD/hr"
-    assert "65-120" in hourly["description"]
+    assert hourly["budget"] == "55-95 USD/hr"
+    assert "55-95" in hourly["description"]
     assert hourly["created_at"].startswith("2026-")
     normalized = normalize_job(hourly)
-    assert normalized["hourly_min"] == 65
-    assert normalized["hourly_max"] == 120
+    assert normalized["hourly_min"] == 55
+    assert normalized["hourly_max"] == 95
 
 
 def test_parse_himalayas_annual_salary_is_not_a_rate() -> None:
@@ -401,7 +393,7 @@ def test_parse_himalayas_annual_salary_is_not_a_rate() -> None:
     salary = jobs[1]
     assert "job_type" not in salary
     assert "budget" not in salary
-    assert "50000-75000" in salary["description"]
+    assert "42000-58000" in salary["description"]
     normalized = normalize_job(salary)
     assert normalized["fixed_amount"] is None
     assert normalized["hourly_min"] is None
@@ -422,18 +414,17 @@ def test_parse_jobicy_keeps_contract_and_maps_hourly_rate() -> None:
         }
     )
     jobs = parse_jobicy(payload)
-    assert [job["id"] for job in jobs] == ["162115", "169229"]
+    assert [job["id"] for job in jobs] == ["900101", "900102"]
     hourly = jobs[0]
     assert hourly["url"] == (
-        "https://jobicy.com/jobs/"
-        "162115-project-sceptrum-multilingual-ai-coding-evaluation-specialist-dutch"
+        "https://jobicy.com/jobs/900101-recipe-translator-tooling-developer"
     )
     assert hourly["job_type"] == "hourly"
-    assert "USD 80-92/hora" in hourly["description"]
-    assert normalize_job(hourly)["hourly_min"] == 80
+    assert "USD 70-85/hora" in hourly["description"]
+    assert normalize_job(hourly)["hourly_min"] == 70
     yearly = jobs[1]
     assert "job_type" not in yearly
-    assert "50000-60000" in yearly["description"]
+    assert "48000-54000" in yearly["description"]
     assert normalize_job(yearly)["fixed_amount"] is None
 
 
@@ -460,7 +451,7 @@ async def test_fetch_himalayas_one_query_failing_keeps_the_other(caplog) -> None
         return httpx.Response(200, json=payload)
 
     http = Http(transport=httpx.MockTransport(handler))
-    with caplog.at_level("WARNING", logger="ronin.sources"):
+    with caplog.at_level("WARNING", logger="ronin.portals.himalayas"):
         jobs = await fetch_himalayas(http, {"queries": ["python", "fastapi"]})
     assert len(jobs) == 2
     assert "HttpError" in caplog.text
@@ -484,7 +475,7 @@ def test_parse_workingnomads_keeps_matching_category_and_contract() -> None:
     assert job["title"] == "Senior Python Developer"
     assert job["url"] == "https://www.workingnomads.com/job/go/201"
     assert job["created_at"] == "2026-12-15T09:30:00-05:00"
-    assert job["description"].startswith("We are a talent agency")
+    assert job["description"].startswith("Example Crew matches programmers")
 
 
 def test_parse_workingnomads_uses_normalized_url_as_id() -> None:
@@ -720,17 +711,17 @@ async def test_fetch_jobicy_uses_configured_url() -> None:
     http = Http(transport=httpx.MockTransport(handler))
     jobs = await fetch_jobicy(http, {})
     assert seen == ["https://jobicy.com/api/jobs?count=100&type=contract"]
-    assert [job["id"] for job in jobs] == ["162115", "169229"]
+    assert [job["id"] for job in jobs] == ["900101", "900102"]
 
 
 def test_parse_pythonorg_keeps_remote_contract() -> None:
     jobs = parse_pythonorg_feed(_fixture_text("pythonorg.xml"), contract_only=True)
     assert [job["id"] for job in jobs] == [
-        "https://www.python.org/jobs/8213/",
-        "https://www.python.org/jobs/8202/",
+        "https://www.python.org/jobs/900002/",
+        "https://www.python.org/jobs/900001/",
     ]
     assert all(job["created_at"] is None for job in jobs)
-    assert jobs[0]["url"] == "https://www.python.org/jobs/8213/"
+    assert jobs[0]["url"] == "https://www.python.org/jobs/900002/"
     assert "contract" in jobs[0]["description"]
     assert "jobs@example.test" in jobs[1]["description"]
 
@@ -738,11 +729,11 @@ def test_parse_pythonorg_keeps_remote_contract() -> None:
 def test_parse_pythonorg_contract_only_false_keeps_remote_roles() -> None:
     jobs = parse_pythonorg_feed(_fixture_text("pythonorg.xml"), contract_only=False)
     assert [job["id"] for job in jobs] == [
-        "https://www.python.org/jobs/8240/",
-        "https://www.python.org/jobs/8213/",
-        "https://www.python.org/jobs/8202/",
+        "https://www.python.org/jobs/900004/",
+        "https://www.python.org/jobs/900002/",
+        "https://www.python.org/jobs/900001/",
     ]
-    assert "https://www.python.org/jobs/8239/" not in {job["id"] for job in jobs}
+    assert "https://www.python.org/jobs/900003/" not in {job["id"] for job in jobs}
 
 
 async def test_fetch_pythonorg_reads_the_public_feed() -> None:
@@ -757,8 +748,8 @@ async def test_fetch_pythonorg_reads_the_public_feed() -> None:
     jobs = await fetch_pythonorg(http, {})
     assert seen == ["https://www.python.org/jobs/feed/rss/"]
     assert [job["id"] for job in jobs] == [
-        "https://www.python.org/jobs/8213/",
-        "https://www.python.org/jobs/8202/",
+        "https://www.python.org/jobs/900002/",
+        "https://www.python.org/jobs/900001/",
     ]
 
 

@@ -1,8 +1,10 @@
 [project]
 name = "ronin"
 version = "0.1.0"
-description = "Asistente freelance personal para Upwork + Telegram"
+description = "Finds freelance work on several portals, scores it, drafts the proposal and leaves the decision to you in Telegram"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "cryptography==51.0.1",
@@ -20,6 +22,7 @@ ronin = "ronin.cli:main"
 dev = [
     "pytest",
     "pytest-asyncio",
+    "pytest-cov",
     "ruff",
 ]
 
@@ -30,7 +33,7 @@ include = ["ronin*"]
 ronin = ["prompts/*.md", "default_rubric.yaml"]
 
 [build-system]
-requires = ["setuptools>=75"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.ruff]
@@ -45,3 +48,13 @@ ignore = ["SIM105"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["ronin"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+precision = 2
+fail_under = 99.5

@@ -3,20 +3,18 @@ from __future__ import annotations
 import httpx
 
 from ronin.http import Http
-from ronin.sources import (
-    _epoch_time,
-    _find_thread,
-    _first_line,
-    _parse_iso_time,
+from ronin.portals.himalayas import fetch_himalayas, parse_himalayas
+from ronin.portals.hn import _find_thread, _first_line, fetch_hn, prefilter_hn
+from ronin.portals.jobicy import parse_jobicy
+from ronin.portals.parsing import epoch_time as _epoch_time
+from ronin.portals.parsing import parse_iso_time as _parse_iso_time
+from ronin.portals.parsing import pay_terms as _pay
+from ronin.portals.pythonorg import parse_pythonorg_feed
+from ronin.portals.wwr import (
+    WWR_ALL_FEED,
     _parse_rss_time,
-    _pay,
-    fetch_himalayas,
-    fetch_hn,
-    parse_himalayas,
-    parse_jobicy,
-    parse_pythonorg_feed,
+    fetch_wwr,
     parse_wwr_feed,
-    prefilter_hn,
 )
 
 SEARCH_URL = "https://hn.algolia.com/api/v1/search_by_date"
@@ -54,7 +52,7 @@ def test_prefilter_drops_freelancer_without_seeking_header() -> None:
 
 def test_parse_hn_skips_non_dict_and_missing_id() -> None:
     payload = {"children": ["bad", {"text": "<p>Hello</p>"}, {"id": 5}]}
-    from ronin.sources import parse_hn_thread
+    from ronin.portals.hn import parse_hn_thread
 
     assert parse_hn_thread(payload, "hiring") == []
 
@@ -128,6 +126,34 @@ def test_parse_wwr_skips_items_without_id_and_missing_pubdate() -> None:
     assert jobs[0]["created_at"] is None
 
 
+async def test_wwr_feed_of_all_categories_keeps_any_trade() -> None:
+    xml = """<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0" xmlns:media="http://search.yahoo.com/mrss"><channel>
+    <title>We Work Remotely: Remote jobs</title>
+    <item><media:content url="https://x.test/logo.gif" type="image/png"/>
+      <title>Acme: Legal translator</title><region>Anywhere</region>
+      <category>All Other Remote</category><type>Contract</type>
+      <description>&lt;p&gt;Translate contracts&lt;/p&gt;</description>
+      <pubDate>Mon, 21 Dec 2026 10:00:00 +0000</pubDate>
+      <guid>https://weworkremotely.com/remote-jobs/acme-translator</guid>
+      <link>https://weworkremotely.com/remote-jobs/acme-translator</link></item>
+    <item><title>Acme: Illustrator</title><category>Design</category>
+      <type>Full-Time</type><link>https://x.test/2</link></item>
+    </channel></rss>"""
+    seen: list[str] = []
+
+    class FeedHttp:
+        async def get_text(self, url: str) -> str:
+            seen.append(url)
+            return xml
+
+    jobs = await fetch_wwr(FeedHttp(), {"feeds": [WWR_ALL_FEED]})
+    assert seen == [WWR_ALL_FEED]
+    assert [(job["title"], job["description"]) for job in jobs] == [
+        ("Acme: Legal translator", "Translate contracts")
+    ]
+
+
 def test_epoch_time_handles_bad_inputs_and_millis() -> None:
     assert _epoch_time(None) is None
     assert _epoch_time(True) is None
@@ -154,6 +180,7 @@ def test_pay_variants() -> None:
         None,
         "Pago publicado: EUR 10/hora.",
     )
+    assert _pay("EUR", 10, None, "yearly", "en")[2] == "Posted pay: EUR 10/year."
 
 
 def test_parse_himalayas_skips_bad_and_incomplete_rows() -> None:

@@ -1,186 +1,69 @@
-# Búsquedas guardadas. Cada entrada son parámetros de find_jobs action=search.
+# Example searches.yaml. `uv run ronin setup` writes yours in <config_dir>/searches.yaml; copy
+# from here what you want to add. Every key and its default: docs/configuration.md
+# A complete file for a software freelancer: examples/searches/software.yaml
+#
+# As it is, this file searches nothing. Replace the <placeholders> before you uncomment
+# a line: they stand for the words of your own trade.
+
+# Applied to every entry of `searches`, unless the entry says otherwise.
 defaults:
   verified_payment_only: true
   proposals_max: 30
-searches:
-  # Primero los encargos acotados. Las búsquedas amplias se mantienen.
-  - name: rails-repair-hourly
-    query: '(Rails OR Sidekiq) AND (fix OR bug OR debug OR maintenance)'
-    job_type: hourly
-    duration: less_than_1_month
-    rate_min: 25
-    proposals_max: 9
-    client_hires_min: 1
-    sort: recency
-    limit: 10
-  - name: rag-review-hourly
-    query: '(RAG OR pgvector OR FastAPI) AND (debug OR review OR fix OR audit)'
-    job_type: hourly
-    duration: less_than_1_month
-    rate_min: 25
-    proposals_max: 9
-    client_hires_min: 1
-    sort: recency
-    limit: 10
-  - name: python-hourly
-    title: Python
-    job_type: hourly
-    rate_min: 25
-    sort: recency
-    limit: 10
-  - name: python-fixed
-    title: Python
-    job_type: fixed
-    budget_min: 50
-    sort: recency
-    limit: 10
-  - name: fastapi
-    title: FastAPI
-    budget_min: 50
-    sort: recency
-    limit: 10
-  - name: rails
-    title: Rails
-    budget_min: 50
-    sort: recency
-    limit: 10
-  - name: automation
-    title: automation
-    budget_min: 50
-    sort: recency
-    limit: 10
-  - name: llm
-    title: LLM
-    budget_min: 50
-    sort: recency
-    limit: 10
-  - name: best-match
-    action: smart_search
-    mode: best_match
-    pages: 1
-    limit: 10
-  - name: recent-feed
-    action: smart_search
-    mode: most_recent
-    days_posted: 3
-    pages: 1
-    limit: 10
-  - name: automate-python
-    query: automate business process with Python
-    budget_min: 50
-    sort: recency
-    limit: 10
-  - name: scraping
-    query: web scraping and data extraction
-    budget_min: 50
-    sort: recency
-    limit: 10
-  - name: api-integration
-    query: REST API integration
-    budget_min: 50
-    sort: recency
-    limit: 10
-  - name: llm-integration
-    query: AI chatbot or LLM integration
-    budget_min: 50
-    sort: recency
-    limit: 10
-  - name: django-rails-fix
-    query: '(Rails OR Django OR Sidekiq) AND (bug OR fix OR retry OR webhook)'
-    budget_min: 50
-    sort: recency
-    limit: 10
-  - name: python-es
-    query: desarrollador python
-    budget_min: 50
-    sort: recency
-    limit: 10
-  - name: automatizacion-es
-    query: automatización de procesos
-    budget_min: 50
-    sort: recency
-    limit: 10
-  # Carril reputación: trabajos chicos y automatizables para sumar reseñas.
-  - name: lane-python-script
-    lane: reputation
-    query: python script automation
-    experience_level: entry_level
-    job_type: fixed
-    budget_min: 50
-    budget_max: 300
-    proposals_max: 10
-    verified_payment_only: true
-    sort: recency
-    limit: 10
-  - name: lane-scraping-script
-    lane: reputation
-    query: web scraping script
-    experience_level: entry_level
-    job_type: fixed
-    budget_min: 50
-    budget_max: 300
-    proposals_max: 10
-    verified_payment_only: true
-    sort: recency
-    limit: 10
-  - name: lane-fix-bug
-    lane: reputation
-    query: fix bug python OR django
-    experience_level: intermediate
-    job_type: fixed
-    budget_min: 50
-    budget_max: 300
-    proposals_max: 10
-    verified_payment_only: true
-    sort: recency
-    limit: 10
 
-# Fuentes externas de solo lectura. Si falta un bloque, esa fuente queda apagada.
-sources:
-  hn:
-    enabled: true
-    threads: [hiring, freelancer]
-    contract_only: true
-    max_age_hours: 720
-    max_new_per_run: 15
-  wwr:
-    enabled: true
-    feeds:
-      - https://weworkremotely.com/categories/remote-back-end-programming-jobs.rss
-      - https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss
-      - https://weworkremotely.com/categories/remote-devops-sysadmin-jobs.rss
-    contract_only: true
-    max_age_hours: 336
-    max_new_per_run: 15
-  himalayas:
-    enabled: true
-    queries: [python, fastapi, django, typescript, llm]
-    max_age_hours: 72
-    max_new_per_run: 15
-  jobicy:
-    enabled: true
-    contract_only: true
-    max_age_hours: 72
-    max_new_per_run: 15
-  pythonorg:
-    enabled: true
-    contract_only: true
-    max_new_per_run: 15
-  workingnomads:
-    enabled: true
-    categories: [development]
-    contract_only: true
-    max_per_company: 2
-    max_age_hours: 168
-    max_new_per_run: 15
-  freelancer:
-    enabled: true
-    bids_enabled: false
-    queries: [python, fastapi, django, typescript, llm]
-    limit: 20
-    min_fixed_usd: 500
-    min_hourly_usd: 45
-    max_bids: 40
-    bids_per_day: 2
-    bids_per_month: 6
-    max_new_per_run: 15
+# Saved searches. An entry without `portal:` is for Upwork.
+searches: []
+#  - name: my-skill-hourly      # shown in the summary of each search
+#    query: "<your keywords>"   # or `title:`, never both
+#    job_type: hourly
+#    rate_min: 30
+#    sort: recency
+#    limit: 10
+#  - name: my-skill-fixed
+#    query: "<your keywords>"
+#    job_type: fixed
+#    budget_min: 300
+#    sort: recency
+#    limit: 10
+#  - name: best-match           # what Upwork recommends for your profile
+#    action: smart_search
+#    mode: best_match           # best_match | most_recent
+#    limit: 10
+
+# Every other portal is off until it has `enabled: true`. `uv run ronin portals` lists them.
+sources: {}
+#  hn:                          # monthly threads of Hacker News
+#    enabled: true
+#    threads: [hiring, freelancer]
+#    contract_only: true
+#    max_age_hours: 720
+#  wwr:                         # without `feeds` it reads software development only
+#    enabled: true
+#    feeds: ["https://weworkremotely.com/categories/<category>.rss"]
+#    max_age_hours: 336
+#  himalayas:                   # without `queries` it searches software terms
+#    enabled: true
+#    queries: ["<keyword>", "<keyword>"]
+#    max_age_hours: 72
+#  jobicy:
+#    enabled: true
+#    max_age_hours: 72
+#  pythonorg:                   # Python jobs only
+#    enabled: true
+#  workingnomads:
+#    enabled: true
+#    categories: ["<category>"] # without it, all of them
+#    max_per_company: 2
+#    max_age_hours: 168
+#  contractsfinder:             # public contracts of the United Kingdom, in English
+#    enabled: true
+#    keywords: ["<keyword>"]    # without it, services of every trade
+#    max_value_gbp: 50000       # total value; 0 is no maximum
+#    max_age_hours: 336
+#  freelancer:                  # without `queries` it searches software terms
+#    enabled: true
+#    queries: ["<keyword>", "<keyword>"]
+#    min_fixed_usd: 500
+#    min_hourly_usd: 45
+#    bids_enabled: false        # true lets Ronin send bids (freelancer.env)
+#    bids_per_day: 2
+#    bids_per_month: 6

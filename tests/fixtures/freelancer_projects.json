@@ -73,11 +73,11 @@
         ]
       },
       {
-        "id": 40871418,
+        "id": 40872003,
         "owner_id": null,
-        "title": "Build Data Automation Tool",
+        "title": "Seed Packet Label Generator",
         "type": "fixed",
-        "seo_url": "python/Build-Data-Automation-Tool",
+        "seo_url": "python/Seed-Packet-Label-Generator",
         "currency": {
           "id": 1,
           "code": "USD",
@@ -90,12 +90,12 @@
           "maximum": 250.0
         },
         "bid_stats": {
-          "bid_count": 160,
-          "bid_avg": 112.56
+          "bid_count": 14,
+          "bid_avg": 120.0
         },
-        "time_submitted": 1797506026,
+        "time_submitted": 1797506300,
         "bidperiod": 7,
-        "description": "I need a Python, JavaScript, HTML, or C++ program that works with data or automation.",
+        "description": "A script that reads a list of seeds and prints one label per packet.",
         "jobs": [
           {
             "id": 13,
@@ -104,11 +104,11 @@
         ]
       },
       {
-        "id": 40870979,
+        "id": 40872004,
         "owner_id": null,
-        "title": "Zynga Poker Chip Transfer Management Panel",
+        "title": "Chess Club Pairings Panel",
         "type": "fixed",
-        "seo_url": "javascript/Zynga-Poker-Chip-Transfer-Management",
+        "seo_url": "javascript/Chess-Club-Pairings-Panel",
         "currency": {
           "id": 1,
           "code": "USD",
@@ -121,12 +121,12 @@
           "maximum": 750.0
         },
         "bid_stats": {
-          "bid_count": 217,
-          "bid_avg": 424.33
+          "bid_count": 180,
+          "bid_avg": 500.0
         },
-        "time_submitted": 1797488653,
+        "time_submitted": 1797506200,
         "bidperiod": 7,
-        "description": "Looking for a developer to build a web-based management panel.",
+        "description": "A small web panel where a chess club enters results and gets the next pairings.",
         "jobs": [
           {
             "id": 13,
@@ -135,17 +135,17 @@
         ]
       },
       {
-        "id": 40871226,
+        "id": 40872005,
         "owner_id": null,
-        "title": "Automate Excel Report Updates",
+        "title": "Tea Shop Stock Report",
         "type": "fixed",
-        "seo_url": "python/Automate-Excel-Report-Updates",
+        "seo_url": "python/Tea-Shop-Stock-Report",
         "currency": {
           "id": 11,
           "code": "INR",
           "sign": "\u20b9",
           "name": "Indian Rupee",
-          "exchange_rate": 0.010833
+          "exchange_rate": 0.01
         },
         "budget": {
           "minimum": 600.0,
@@ -153,11 +153,11 @@
         },
         "bid_stats": {
           "bid_count": 15,
-          "bid_avg": 917.33
+          "bid_avg": 900.0
         },
-        "time_submitted": 1797498180,
+        "time_submitted": 1797506100,
         "bidperiod": 7,
-        "description": "Automate sales and payment reports in Excel.",
+        "description": "Build the weekly stock report of a tea shop from two spreadsheets.",
         "jobs": [
           {
             "id": 13,

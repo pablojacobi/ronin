@@ -1,4 +1,4 @@
-"""Cobertura de ronin.upwork.oauth: flujo loopback, login, transporte y casos límite."""
+"""Cobertura del OAuth de Upwork: flujo loopback, login, transporte y casos límite."""
 
 from __future__ import annotations
 
@@ -7,14 +7,15 @@ import json
 import os
 import stat
 import time
+import traceback
 from pathlib import Path
 from types import SimpleNamespace
 
 import httpx2
 import pytest
 
-import ronin.upwork.oauth as oauth
-from ronin.upwork.oauth import (
+import ronin.portals.upwork.oauth as oauth
+from ronin.portals.upwork.oauth import (
     CallbackPortError,
     CredentialsError,
     FileTokenStorage,
@@ -39,7 +40,7 @@ from tests.test_oauth_refresh import (
     write_token,
 )
 
-REFUSAL = "no hay credenciales utilizables; ejecuta upwork-login"
+REFUSAL = "no hay credenciales utilizables; ejecuta `uv run ronin login upwork`"
 
 
 def _mode(path: Path) -> int:
@@ -159,10 +160,52 @@ async def test_discard_existing_tokens_keeps_previous_for_save(tmp_path) -> None
 
 def test_load_invalid_json_raises_credentials_error(tmp_path) -> None:
     path = tmp_path / "oauth.json"
-    path.write_text("{broken", encoding="utf-8")
+    path.write_text('{"tokens": "secreto-1', encoding="utf-8")
 
-    with pytest.raises(CredentialsError, match="no se pudo leer"):
+    with pytest.raises(CredentialsError, match="no es un JSON válido") as raised:
         FileTokenStorage(path)
+    assert raised.value.en == f"{path} is not valid JSON"
+    assert "secreto-1" not in "".join(traceback.format_exception(raised.value))
+    assert raised.value.__cause__ is None
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root lee todo")
+def test_load_unreadable_file_raises_credentials_error(tmp_path) -> None:
+    path = tmp_path / "oauth.json"
+    write_token(path)
+    path.chmod(0)
+
+    with pytest.raises(CredentialsError, match=f"no se puede leer {path}") as raised:
+        FileTokenStorage(path)
+    assert raised.value.en.startswith(f"cannot read {path}")
+    assert stored_access_token(path) is None
+
+
+def test_load_link_to_itself_raises_credentials_error(tmp_path) -> None:
+    path = tmp_path / "oauth.json"
+    path.symlink_to(path)
+
+    with pytest.raises(CredentialsError, match="se apunta a sí mismo"):
+        FileTokenStorage(path)
+
+
+def test_load_not_utf8_does_not_show_the_content(tmp_path) -> None:
+    path = tmp_path / "oauth.json"
+    path.write_bytes(b'{"tokens": "secreto-1\xff"}')
+
+    with pytest.raises(CredentialsError, match="no está en UTF-8") as raised:
+        FileTokenStorage(path)
+    assert "secreto-1" not in "".join(traceback.format_exception(raised.value))
+
+
+def test_load_invalid_tokens_do_not_show_the_content(tmp_path) -> None:
+    path = tmp_path / "oauth.json"
+    tokens = {"refresh_token": "secreto-1"}
+    path.write_text(json.dumps({"tokens": tokens}), encoding="utf-8")
+
+    with pytest.raises(CredentialsError, match="no trae credenciales") as raised:
+        FileTokenStorage(path)
+    assert "secreto-1" not in "".join(traceback.format_exception(raised.value))
 
 
 def test_load_non_object_json_raises_credentials_error(tmp_path) -> None:
@@ -258,9 +301,10 @@ async def test_start_wraps_bind_error(monkeypatch) -> None:
         await callback.start()
 
     message = str(raised.value)
-    assert "127.0.0.1:48765" in message
-    assert "address already in use" in message
-    assert "CALLBACK_PORT" in message
+    for text in (message, raised.value.en):
+        assert "48765" in text
+        assert "uv run ronin login upwork" in text
+        assert "CALLBACK_PORT" not in text
 
 
 async def test_close_without_start_is_noop() -> None:
@@ -916,7 +960,10 @@ def test_token_status_line_invalid_file_is_missing(tmp_path, content) -> None:
     path = tmp_path / "oauth.json"
     path.write_text(content, encoding="utf-8")
 
-    assert token_status_line(path) == "upwork: sin refresh token, ejecuta upwork-login"
+    assert (
+        token_status_line(path)
+        == "upwork: sin refresh token, ejecuta `uv run ronin login upwork`"
+    )
 
 
 def test_stored_access_token_handles_missing_invalid_and_empty(tmp_path) -> None:
@@ -960,7 +1007,7 @@ async def test_acquire_file_lock_closes_fd_when_flock_fails(
 async def test_ensure_fresh_token_missing_file_raises(tmp_path) -> None:
     path = tmp_path / "missing.json"
 
-    with pytest.raises(CredentialsError, match="upwork-login") as raised:
+    with pytest.raises(CredentialsError, match="ronin login upwork") as raised:
         await ensure_fresh_token(path)
 
     assert str(path) in str(raised.value)

@@ -16,6 +16,8 @@ from ronin.config import (
     load_searches,
     load_sources,
 )
+from ronin.portals.freelancer.portal import Freelancer
+from ronin.portals.registry import load_secrets
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -174,9 +176,8 @@ upwork:
     assert settings.oauth_path == tmp_path / "data" / "upwork-oauth.json"
     assert settings.profile_path == config / "profile.md"
     assert settings.smtp_env_path == config / "smtp.env"
-    assert settings.freelancer_env_path == config / "freelancer.env"
     assert settings.email_configured is True
-    assert settings.load_freelancer_token() == "tok"
+    assert load_secrets(Freelancer.info, config) == {"FREELANCER_TOKEN": "tok"}
 
     smtp = settings.load_smtp()
     assert smtp is not None
@@ -189,7 +190,7 @@ def test_smtp_and_freelancer_defaults_when_absent(tmp_path, monkeypatch) -> None
     settings = _load(tmp_path, monkeypatch)
     assert settings.email_configured is False
     assert settings.load_smtp() is None
-    assert settings.load_freelancer_token() is None
+    assert load_secrets(Freelancer.info, settings.config_dir) == {}
     assert settings.auto_send is True
     (tmp_path / "config" / "smtp.env").write_text(
         "SMTP_HOST=h\nSMTP_FROM=f\nSMTP_USER=u\nSMTP_PASSWORD=p\n",
@@ -391,12 +392,12 @@ def test_load_searches_validates_against_merged_defaults(tmp_path) -> None:
         load_searches(path)
 
 
-def test_shipped_searches_yaml_loads() -> None:
-    path = REPO / "config" / "searches.yaml"
+def test_software_searches_example_loads() -> None:
+    path = REPO / "examples" / "searches" / "software.yaml"
     searches = load_searches(path)
     sources = load_sources(path)
 
-    assert len(searches) == 20
+    assert len(searches) == 11
     assert sources["hn"]["enabled"] is True
     assert sources["hn"]["threads"] == ["hiring", "freelancer"]
 

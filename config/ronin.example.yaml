@@ -1,30 +1,54 @@
-# Ejemplo de configuración de runtime. Cópialo como <config_dir>/ronin.yaml.
+# Example ronin.yaml. `uv run ronin setup` writes yours in <config_dir>/ronin.yaml.
+# Every key, its default and its effect: docs/configuration.md
+
+# With 2, nothing is sent by itself unless `proposal.auto_send` is true. Without this key
+# (or with 1) the rule of older installs applies: without `proposal.auto_send`, it sends.
+config_version: 2
+# dry_run prepares and shows everything and sends nothing. live can send.
 mode: dry_run
-# Idioma de los textos del bot: es (por defecto) o en.
+# Language of the bot: es (default) or en.
 ui_language: es
-model: claude-opus-5-5
-fallback_model: claude-sonnet-5-5
-timezone: America/Santiago
-# Búsquedas cada N minutos (mínimo 15). Sincroniza invitaciones antes de cada
-# búsqueda. Si se omite, usa 45; para volver a la lista `schedule`, decláralo
-# explícitamente en null.
+# IANA time zone of the owner. Without it, the zone of the machine (in Docker, usually
+# UTC). `uv run ronin check` shows which one is used and where it comes from.
+# timezone: Etc/UTC
+
+# Who you are and how you work: the prompts score and write for you. The values are made
+# up; replace them. Every key is optional.
+owner:
+  role: digital catalogue and archive specialist
+  # What you do best: full marks in `fit`. Without it, the profile is used.
+  core_stack: [Tool A, Tool B]
+  # What you also accept: half the marks. Without it, any other work whose result can be
+  # checked.
+  other_stack: [Tool C]
+  # Language of letters and emails: `posting` (the one of the job) or a fixed one.
+  letter_language: posting
+  # Languages you can work in; a job that requires another is discarded.
+  languages: [en, es]
+  # A job that asks for more hours per week is discarded. Without it, no limit.
+  max_hours_per_week: 30
+
+# Minutes between searches (15 or more).
 search_interval_minutes: 45
-# Franja horaria activa para search_interval_minutes, en la zona del dueño.
+# Hours in which it searches, in the owner's time zone.
 active_hours: ["07:00", "23:30"]
-# Alternativa sin intervalo: horas fijas de búsqueda (e invitaciones antes).
+# Fixed hours instead: set search_interval_minutes to null and use
 # schedule: ["09:00", "14:00", "19:00"]
-# Máximo de invitaciones nuevas a ingerir por corrida.
+# New invitations read in each search.
 invitations_max_new_per_tick: 5
-# Avisos cuando un cliente responde en Upwork. Solo lectura: nunca responde.
+# Tells you when a client answers on a portal that can read replies. It never answers.
 client_replies:
   enabled: true
-  # Cada cuántos minutos se revisan las salas (como máximo).
   poll_minutes: 30
-  # Tope de salas revisadas por corrida.
   max_rooms_per_tick: 10
+
+# Language model. This block is the way older installs choose it; the `llm:` section at
+# the end replaces model, fallback_model, steps and llm_fallback.
+model: claude-opus-5-5
+fallback_model: claude-sonnet-5-5
 llm_timeout_seconds: 120
 research_timeout_seconds: 240
-# Modelo y esfuerzo por paso. Valores de effort: low|medium|high|xhigh|max.
+claude_binary: claude
 steps:
   score:
     model: claude-sonnet-5-5
@@ -38,53 +62,79 @@ steps:
   research:
     model: claude-sonnet-5-5
     effort: medium
-# En Docker el binario se monta en /claude/claude; en el host usa "claude".
-claude_binary: claude
+# Tried in order when the main model fails. Each provider only gets jobs of its `sources`.
+# The key is never written here: only the name of its variable, read from the environment
+# or from <config_dir>/llm.env.
+# llm_fallback:
+#   - name: backup
+#     base_url: https://llm.example/v1
+#     model: <model>
+#     api_key_env: BACKUP_API_KEY
+#     sources: [hn, wwr]
+#     timeout_seconds: 120
+
 proposal:
-  # En live, un job de Upwork con puntaje >= priority_min se envía solo.
-  # false lo deja en la tarjeta, para confirmar a mano.
-  auto_send: true
-  ai_line: >-
-    P.S. I use AI tools in my workflow, including to draft this note.
-    I review everything myself, and it's part of how I deliver fast.
-email:
-  # Enlaces propios que el correo puede incluir (como máximo dos por borrador).
-  # Cualquier otro enlace se quita del texto antes de validarlo. Reemplaza los
-  # ejemplos por tus URLs reales; nunca dejes datos personales aquí.
+  # In live mode, true lets Ronin send by itself the jobs that pass every rule.
+  auto_send: false
+  # Before sending by itself on a portal other than Upwork, also check the client, how many
+  # proposals the job has and your main experience. What the portal does not say holds the job.
+  auto_send_checks: true
+  # In live mode, true prepares the preview of the best Upwork jobs, without sending.
+  prepare_priority: false
+  # Your own links that an Upwork proposal may include (at most two). Replace the examples; no
+  # contact channels here (LinkedIn, WhatsApp, Calendly...).
   allowed_links:
     - https://github.com/<user>
     - https://<portfolio-domain>
-  # Días desde el envío para ofrecer UN seguimiento por Telegram si no hay
-  # respuesta. Se ofrece una sola vez y nunca se envía solo.
+  # Last line of every proposal.
+  ai_line: >-
+    P.S. I use AI tools in my workflow, including to draft this note.
+    I review everything myself, and it's part of how I deliver fast.
+
+email:
+  # Your own links that an application by email may include (at most two).
+  allowed_links:
+    - https://github.com/<user>
+    - https://<portfolio-domain>
+  # Days without an answer before it offers one follow-up. It never sends it by itself.
   follow_up_days: 4
-  # Ventana extra: solo se ofrece si el envío cayó entre follow_up_days y
-  # follow_up_days + esta ventana, para no llenar de tarjetas los leads viejos
-  # en la primera corrida tras desplegar.
+  # Extra days in which it can still be offered.
   follow_up_window_days: 3
-# Freelancer.com lee su token de <config_dir>/freelancer.env (FREELANCER_TOKEN),
-# no de este YAML. Los bids solo se envían si sources.freelancer.bids_enabled
-# es true en searches.yaml; por defecto quedan como tarjeta.
-# Opcional: respaldo cuando Claude falla. Se intenta en orden; cada proveedor
-# solo ve leads de las fuentes listadas en sources. La clave se busca primero en
-# la variable de entorno nombrada en api_key_env y, si no está, en
-# <config_dir>/llm.env (archivo opcional, modo 600, mismo formato KEY=value que
-# claude.env). La clave nunca se escribe en este YAML.
-# research no usa respaldo.
-# llm_fallback:
-#   - name: hive
-#     base_url: https://api-cdn.thehive.ai/api/v3
-#     model: deepseek-ai/deepseek-v4.1-flash
-#     api_key_env: HIVE_API_KEY
-#     sources: [upwork, hn, wwr]  # de pago, con opt-out de entrenamiento
-#     # timeout_seconds: 120
-#   # No usable por ahora: el gateway rechaza llamadas de API con
-#   # FreeUsageLimitError (los modelos gratis solo funcionan dentro de la app
-#   # de OpenCode). Se deja como ejemplo de un proveedor restringido a hn/wwr.
-#   - name: opencode-free
-#     base_url: https://opencode.ai/zen/v1
-#     model: deepseek-v4.1-flash-free
-#     api_key_env: OPENCODE_API_KEY
-#     sources: [hn, wwr]  # el tier gratis nunca recibe datos de Upwork
-# Opcional: si falta, se obtiene con list_accounts.
+
+# Upwork account to use. Without it, Ronin asks Upwork for it.
 # upwork:
-#   org_uid: "..."
+#   org_uid: "<number>"
+
+# Providers of the language model. To use this section, delete model, fallback_model,
+# steps and llm_fallback above. More in docs/setup.md, "Language model".
+#
+# 1) Claude subscription through its CLI (token in claude.env):
+# llm:
+#   provider: claude
+#   providers:
+#     claude:
+#       type: claude_cli
+#       binary: claude
+#   fallback:
+#     - {provider: claude, model: claude-sonnet-5-5}
+#
+# 2) API compatible with OpenAI (key in the environment or in llm.env):
+# llm:
+#   provider: api
+#   model: <model>
+#   providers:
+#     api:
+#       type: openai
+#       base_url: https://api.openai.com/v1
+#       api_key_env: OPENAI_API_KEY
+#       timeout_seconds: 120
+#
+# 3) Local model (Ollama), without a key:
+# llm:
+#   provider: local
+#   model: <model>
+#   providers:
+#     local:
+#       type: openai
+#       base_url: http://localhost:11434/v1
+#       timeout_seconds: 600

@@ -1,18 +1,17 @@
-# Perfil del dueño (ejemplo con marcadores)
+# Owner's profile (example with placeholders)
 
-Copia este archivo a `<config_dir>/profile.md` y reemplaza los marcadores con
-hechos reales y verificables. Ronin solo puede afirmar lo que esté aquí.
+Copy this file to `<config_dir>/profile.md` and replace the placeholders in capitals with
+true, checkable facts. Ronin can only state what is written here.
 
-- Nombre: NOMBRE
-- Ubicación y zona horaria: CIUDAD, PAÍS (America/Santiago)
-- Idiomas: español nativo, inglés NIVEL
-- Rol: desarrollador senior backend e IA
-- Años de experiencia: N
-- Stack: Python (FastAPI, Django), Ruby on Rails, SQL, Docker, servidores Linux
-- Integraciones: Shopify, Google, Microsoft 365, Slack, OAuth, APIs REST
-- IA: LLM, RAG, agentes, automatización con herramientas de IA
-- Datos: ETL, scraping de datos públicos, pipelines
-- Trabajo: remoto, asíncrono, contratos chicos y mantenimiento
-- Entregables típicos: APIs, automatizaciones, MVPs chicos, corrección de bugs
-- Experiencia destacada (hechos concretos, sin inventar): HECHO 1; HECHO 2
-- Tarifa objetivo: N USD/h
+- Name: NAME
+- Location and time zone: CITY, COUNTRY (IANA ZONE)
+- Languages: LANGUAGE native, LANGUAGE LEVEL
+- Role: ROLE
+- Years of experience: N
+- Speciality: SERVICES YOU OFFER (for example legal translation, video editing,
+  accounting or web development)
+- Tools and methods: TOOLS you master
+- Way of working: MODE (for example remote, asynchronous, small contracts)
+- Typical deliverables: DELIVERABLE 1, DELIVERABLE 2
+- Selected experience (specific facts, nothing made up): FACT 1; FACT 2
+- Target rate: N USD/h

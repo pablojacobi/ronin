@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from ronin.models import Lead
-from ronin.upwork.client import (
+from ronin.portals.upwork.client import (
     ALLOWED_ACTIONS,
     UpworkPolicyError,
     parse_room_messages,
@@ -543,7 +543,7 @@ def test_sync_outcomes_stores_proposal_id_for_the_reply_poll(env) -> None:
         else {"data": {"vendorProposals": {"edges": []}}}
     )
 
-    asyncio_run(env.service.sync_upwork_outcomes())
+    asyncio_run(env.service.sync_outcomes())
 
     stored = env.db.find_lead("upwork", "job-poll")
     assert stored is not None
@@ -556,3 +556,74 @@ def test_sync_outcomes_stores_proposal_id_for_the_reply_poll(env) -> None:
 
     calls = _get_room_calls(env)
     assert calls and calls[-1]["proposal_id"] == "prop-nested"
+
+
+def _purged(env, lead: Lead) -> None:
+    """La purga borra `proposal_id`; el seguimiento de resultados lo repone."""
+    env.db.purge_derived(datetime.now(UTC) + timedelta(hours=1))
+    stored = env.db.get_lead(lead.id)
+    stored.meta["proposal_id"] = "prop-1"
+    env.db.update_lead(stored)
+
+
+@pytest.mark.parametrize("notified_by_older_version", [False, True])
+def test_a_notified_reply_is_not_notified_again_after_the_purge(
+    env, notified_by_older_version
+) -> None:
+    now = datetime.now(UTC)
+    lead = _sent_lead(env, "job-p", sent_at=now - timedelta(hours=2))
+    room = [
+        _message("own", sender="ORG", text=lead.cover_letter, when=lead.sent_at),
+        _message("m1", text="¿Puedes el martes?", when=now - timedelta(hours=1)),
+    ]
+    key = ("list_freelancer_proposals", "get_room")
+    env.mcp.responses[key] = _room(*room)
+    if not notified_by_older_version:
+        assert asyncio_run(env.service.poll_client_replies(force=True)) == 1
+    else:
+        # Aquella purga no dejó rastro: se avisa una vez más y queda marcado.
+        _purged(env, lead)
+        assert asyncio_run(env.service.poll_client_replies(force=True)) == 1
+
+    for _ in range(3):
+        _purged(env, lead)
+        assert asyncio_run(env.service.poll_client_replies(force=True)) == 0
+    assert len(env.notifier.messages) == 2
+    assert env.llm.reply_draft_calls == 1
+
+    env.mcp.responses[key] = _room(*room, _message("m2", text="¿Y el jueves?"))
+    assert asyncio_run(env.service.poll_client_replies(force=True)) == 1
+    assert "¿Y el jueves?" in env.notifier.messages[2]
+    _purged(env, lead)
+    assert asyncio_run(env.service.poll_client_replies(force=True)) == 0
+    assert env.llm.reply_draft_calls == 2
+
+
+def test_the_purge_keeps_only_dates_and_ids_of_replies(env) -> None:
+    when = "2026-01-02T03:04:05+00:00"
+    lead = _sent_lead(env, "job-k")
+    lead.meta = {
+        "client_reply_seen_at": when,
+        "client_reply_seen_ids": ["m1", "Hola, soy Ana", "ana@example.com", 7],
+        "client_reply_at": when,
+        "client_reply_id": "story_1:2",
+    }
+    env.db.update_lead(lead)
+    odd = _sent_lead(env, "job-o")
+    odd.meta = {
+        "client_reply_seen_at": "Hola, soy Ana",
+        "client_reply_seen_ids": "Ana",
+        "client_reply_at": 5,
+        "client_reply_id": "Hola, soy Ana",
+    }
+    env.db.update_lead(odd)
+    env.db.purge_derived(datetime.now(UTC) + timedelta(hours=1))
+
+    assert env.db.get_lead(lead.id).meta == {
+        "client_reply_seen_at": when,
+        "client_reply_seen_ids": ["m1"],
+        "client_reply_at": when,
+        "client_reply_id": "story_1:2",
+        "follow_up_kept": True,
+    }
+    assert env.db.get_lead(odd.id).meta == {"follow_up_kept": True}

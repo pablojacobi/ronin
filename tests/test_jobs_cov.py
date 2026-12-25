@@ -235,7 +235,7 @@ def test_parse_get_fixed_without_amount_falls_through_to_country() -> None:
         {
             "data": {
                 "marketplaceJobPosting": {
-                    "clientCompanyPublic": {"country": "Chile"},
+                    "clientCompanyPublic": {"country": "Freedonia"},
                     "contractTerms": {
                         "contractType": "FIXED",
                         "fixedPriceContractTerms": {"amount": {"rawValue": None}},
@@ -246,4 +246,4 @@ def test_parse_get_fixed_without_amount_falls_through_to_country() -> None:
     )
     assert detail["job_type"] == "fixed"
     assert "fixed_amount" not in detail
-    assert detail["client_country"] == "Chile"
+    assert detail["client_country"] == "Freedonia"

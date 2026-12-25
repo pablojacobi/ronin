@@ -6,8 +6,8 @@ import pytest
 
 from ronin.config import Rubric
 from ronin.jobs import normalize_job
+from ronin.portals.upwork.client import LocalRateLimit, UpworkAuthError, UpworkError
 from ronin.rubric import hard_filters
-from ronin.upwork.client import LocalRateLimit, UpworkAuthError, UpworkError
 from tests.conftest import REPO, build_env, job_raw, score_payload
 
 
@@ -54,7 +54,7 @@ async def test_max_new_per_run_leaves_rest_for_next_run(monkeypatch, tmp_path) -
     async def fake_fetch(http, config):
         return jobs
 
-    monkeypatch.setattr("ronin.service.fetch_hn", fake_fetch)
+    monkeypatch.setattr("ronin.portals.hn.fetch_hn", fake_fetch)
     first = await env.service.run_source_now("hn")
     assert len(first) == 2
     assert len(env.db.list_leads()) == 2
@@ -75,7 +75,7 @@ async def test_cap_ignores_age_drops_and_reports_pending(monkeypatch, tmp_path) 
     async def fake_fetch(http, config):
         return jobs
 
-    monkeypatch.setattr("ronin.service.fetch_hn", fake_fetch)
+    monkeypatch.setattr("ronin.portals.hn.fetch_hn", fake_fetch)
     await env.service.run_source_now("hn")
     assert [job["job_id"] for job in env.llm.score_jobs] == [
         f"new-{index}" for index in range(15)
@@ -113,8 +113,8 @@ async def test_one_source_fails_and_others_run(monkeypatch, tmp_path) -> None:
     async def ok(http, config):
         return [_external_job("w1")]
 
-    monkeypatch.setattr("ronin.service.fetch_hn", boom)
-    monkeypatch.setattr("ronin.service.fetch_wwr", ok)
+    monkeypatch.setattr("ronin.portals.hn.fetch_hn", boom)
+    monkeypatch.setattr("ronin.portals.wwr.fetch_wwr", ok)
     leads, stats = await env.service.run_enabled_sources()
     assert len(leads) == 1
     by_label = {stat.label: stat for stat in stats}
@@ -137,8 +137,8 @@ async def test_scheduled_run_summary_has_one_line_per_source(
     async def wwr(http, config):
         return []
 
-    monkeypatch.setattr("ronin.service.fetch_hn", hn)
-    monkeypatch.setattr("ronin.service.fetch_wwr", wwr)
+    monkeypatch.setattr("ronin.portals.hn.fetch_hn", hn)
+    monkeypatch.setattr("ronin.portals.wwr.fetch_wwr", wwr)
     await env.service.run_searches()
     summary = env.service.last_search_summary or ""
     assert "Hacker News" in summary
@@ -153,7 +153,7 @@ async def test_disabled_source_is_not_run(monkeypatch, tmp_path) -> None:
     async def boom(http, config):  # pragma: no cover
         raise AssertionError("no debía ejecutarse")
 
-    monkeypatch.setattr("ronin.service.fetch_hn", boom)
+    monkeypatch.setattr("ronin.portals.hn.fetch_hn", boom)
     leads, stats = await env.service.run_enabled_sources()
     assert leads == []
     assert stats == []
@@ -166,14 +166,14 @@ async def test_himalayas_and_jobicy_are_wired(monkeypatch, tmp_path) -> None:
         "jobicy": {"enabled": True, "max_new_per_run": 5},
     }
 
-    async def himalayas(http, config):
+    async def himalayas(http, config, language):
         return [_external_job("h1")]
 
-    async def jobicy(http, config):
+    async def jobicy(http, config, language):
         return [_external_job("j1")]
 
-    monkeypatch.setattr("ronin.service.fetch_himalayas", himalayas)
-    monkeypatch.setattr("ronin.service.fetch_jobicy", jobicy)
+    monkeypatch.setattr("ronin.portals.himalayas.fetch_himalayas", himalayas)
+    monkeypatch.setattr("ronin.portals.jobicy.fetch_jobicy", jobicy)
     leads, stats = await env.service.run_enabled_sources()
     assert len(leads) == 2
     assert {stat.label for stat in stats} == {"Himalayas", "Jobicy"}
@@ -184,7 +184,7 @@ async def test_fixed_rate_floor_discards_low_effective_rate(tmp_path) -> None:
     env.llm.score_data = score_payload()
     env.llm.score_data["estimated_hours"] = 8
     lead = await env.service.ingest_job(
-        job_raw(id="low-rate", budget="$100.00", job_type="fixed")
+        job_raw(id="low-rate", budget="$100.00", job_type="fixed"), source="upwork"
     )
     assert lead.status == "discarded"
     assert lead.discard_reason == "tarifa estimada USD 12.5/h < 25/h"
@@ -195,7 +195,7 @@ async def test_fixed_rate_floor_keeps_rate_at_the_minimum(tmp_path) -> None:
     env.llm.score_data = score_payload()
     env.llm.score_data["estimated_hours"] = 10
     lead = await env.service.ingest_job(
-        job_raw(id="at-min", budget="$250.00", job_type="fixed")
+        job_raw(id="at-min", budget="$250.00", job_type="fixed"), source="upwork"
     )
     assert lead.status == "carded"
 
@@ -205,7 +205,7 @@ async def test_fixed_rate_floor_ignores_unknown_hours(tmp_path) -> None:
     env.llm.score_data = score_payload()
     env.llm.score_data["estimated_hours"] = None
     lead = await env.service.ingest_job(
-        job_raw(id="no-hours", budget="$100.00", job_type="fixed")
+        job_raw(id="no-hours", budget="$100.00", job_type="fixed"), source="upwork"
     )
     assert lead.status == "carded"
 
@@ -215,7 +215,8 @@ async def test_fixed_rate_floor_ignores_hourly_jobs(tmp_path) -> None:
     env.llm.score_data = score_payload()
     env.llm.score_data["estimated_hours"] = 1
     lead = await env.service.ingest_job(
-        job_raw(id="hourly", budget="$25.00-$30.00/hr", job_type="hourly")
+        job_raw(id="hourly", budget="$25.00-$30.00/hr", job_type="hourly"),
+        source="upwork",
     )
     assert lead.status == "carded"
 
@@ -250,7 +251,7 @@ async def test_hn_prefilter_counts_skipped_comments(monkeypatch, tmp_path) -> No
     async def fake_fetch(http, config):
         return jobs
 
-    monkeypatch.setattr("ronin.service.fetch_hn", fake_fetch)
+    monkeypatch.setattr("ronin.portals.hn.fetch_hn", fake_fetch)
     leads = await env.service.run_source_now("hn")
     assert [lead.job_id for lead in leads] == ["contract"]
     summary = env.service.last_search_summary or ""
@@ -265,7 +266,7 @@ async def test_pythonorg_is_wired(monkeypatch, tmp_path) -> None:
     async def fake_fetch(http, config):
         return [_external_job("py1")]
 
-    monkeypatch.setattr("ronin.service.fetch_pythonorg", fake_fetch)
+    monkeypatch.setattr("ronin.portals.pythonorg.fetch_pythonorg", fake_fetch)
     leads, stats = await env.service.run_enabled_sources()
     assert [lead.job_id for lead in leads] == ["py1"]
     assert [stat.label for stat in stats] == ["python.org Jobs"]
@@ -282,7 +283,7 @@ async def test_pythonorg_without_date_skips_max_age(tmp_path, monkeypatch) -> No
     async def fake_fetch(http, config):
         return [job]
 
-    monkeypatch.setattr("ronin.service.fetch_pythonorg", fake_fetch)
+    monkeypatch.setattr("ronin.portals.pythonorg.fetch_pythonorg", fake_fetch)
     leads, _ = await env.service.run_enabled_sources()
     assert [lead.job_id for lead in leads] == ["py-old"]
     assert leads[0].status != "discarded"
@@ -309,7 +310,7 @@ async def test_one_saved_search_failure_does_not_abort_run(
     async def fake_fetch(http, config):
         return [_external_job("hn-1")]
 
-    monkeypatch.setattr("ronin.service.fetch_hn", fake_fetch)
+    monkeypatch.setattr("ronin.portals.hn.fetch_hn", fake_fetch)
 
     leads = await env.service.run_searches()
 

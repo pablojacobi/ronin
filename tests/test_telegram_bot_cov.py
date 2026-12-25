@@ -8,6 +8,14 @@ from types import SimpleNamespace
 import pytest
 from telegram.error import BadRequest
 
+from ronin.portals.registry import builtin_registry
+from ronin.portals.upwork.client import (
+    LocalRateLimit,
+    OrgUidError,
+    UpworkAuthError,
+    UpworkError,
+    UpworkRateLimit,
+)
 from ronin.service import LimitRefused, SearchBusy, ServiceError
 from ronin.telegram_bot import (
     TELEGRAM_MESSAGE_LIMIT,
@@ -15,33 +23,33 @@ from ronin.telegram_bot import (
     build_application,
     within_active_hours,
 )
-from ronin.upwork.client import (
-    LocalRateLimit,
-    OrgUidError,
-    UpworkAuthError,
-    UpworkError,
-    UpworkRateLimit,
-)
-from tests.conftest import make_settings
+from tests.conftest import make_settings, owner_notice
 
 OWNER = 123
 OTHER = 999
 
 
 class StubService:
+    send_in_progress = False
+
     def __init__(self) -> None:
+        self.portals = builtin_registry()
         self.calls: list[str] = []
         self.kwargs: list[dict] = []
         self.errors: dict[str, Exception] = {}
         self._busy = False
         self.latest_lead_id: int | None = 9
         self.search_worth_telling = False
+        self.last_search_note: str | None = None
         self.status_text_value = "estado ok"
         self.paused: list[bool] = []
 
     @property
     def search_in_progress(self) -> bool:
         return self._busy
+
+    def search_commands(self) -> list[str]:
+        return []
 
     def _maybe(self, name: str) -> None:
         exc = self.errors.get(name)
@@ -60,9 +68,21 @@ class StubService:
     async def run_searches_if_idle(self, **kwargs) -> None:
         await self.run_searches(**kwargs)
 
+    def search_retry_wait(self) -> float | None:
+        return getattr(self.errors.get("run_searches"), "wait_seconds", None)
+
+    def take_search_retries(self) -> frozenset[str]:
+        return frozenset({"upwork"})
+
+    def portal_error_text(self, exc: Exception) -> str:
+        return str(exc)
+
     async def redeliver_cards(self, **kwargs) -> list:
         self.calls.append("redeliver_cards")
         return []
+
+    async def notify_waiting_jobs(self) -> None:
+        self.calls.append("notify_waiting_jobs")
 
     async def poll_client_replies(self, **kwargs) -> int:
         self.calls.append("poll_client_replies")
@@ -72,6 +92,9 @@ class StubService:
     async def search_query(self, query: str, **kwargs) -> None:
         self.calls.append(f"search_query:{query}")
         self._maybe("search_query")
+
+    def check_source(self, name: str) -> dict:
+        return {"enabled": True}
 
     async def run_source_now(self, name: str) -> None:
         self.calls.append(f"run_source_now:{name}")
@@ -131,11 +154,14 @@ class StubService:
         self.calls.append(f"add_note:{text}")
         self._maybe("add_note")
 
-    async def notify_auth_once(self) -> None:
-        self.calls.append("notify_auth_once")
+    async def notify_portal_problem(self, exc, *, always: bool = False) -> None:
+        self.calls.append(owner_notice(exc))
 
-    async def notify_org_uid_once(self) -> None:
-        self.calls.append("notify_org_uid_once")
+    def link_labels(self) -> list[str]:
+        return ["Upwork"]
+
+    async def tell_switch_problems(self) -> None:
+        return None
 
     async def recover_sending(self) -> None:
         self.calls.append("recover_sending")
@@ -153,7 +179,7 @@ class StubService:
 
     def set_outcome_manual(self, lead_id: int, value: str):
         self.calls.append(f"set_outcome_manual:{lead_id}:{value}")
-        return SimpleNamespace(outcome=value.replace(" ", "_"), title="Lead")
+        return SimpleNamespace(outcome=value.replace(" ", "_"), shown_title="Lead")
 
     def report(self, *, days: int = 28) -> str:
         self.calls.append(f"report:{days}")
@@ -446,6 +472,19 @@ def test_legacy_schedule_still_registers_daily_jobs(tmp_path) -> None:
     ]
 
 
+@pytest.fixture
+def at_noon(monkeypatch) -> None:
+    """El bot ve siempre mediodía: "23:59" cierra la franja a las 23:59:00."""
+
+    class Noon(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 1, 1, 12, 0, tzinfo=tz)
+
+    monkeypatch.setattr("ronin.telegram_bot.datetime", Noon)
+
+
+@pytest.mark.usefixtures("at_noon")
 async def test_tick_runs_invitations_before_searches(tmp_path) -> None:
     settings = make_settings(tmp_path)
     settings.telegram_bot_token = "123456:test-token"
@@ -461,6 +500,7 @@ async def test_tick_runs_invitations_before_searches(tmp_path) -> None:
         "sync_invitations",
         "redeliver_cards",
         "run_searches",
+        "notify_waiting_jobs",
         "poll_client_replies",
     ]
 
@@ -473,6 +513,7 @@ async def test_legacy_schedule_runs_invitations_before_searches(tmp_path) -> Non
         "sync_invitations",
         "redeliver_cards",
         "run_searches",
+        "notify_waiting_jobs",
         "poll_client_replies",
     ]
 
@@ -613,11 +654,11 @@ async def test_buscar_skips_nothing_to_report_when_worth_telling(
 @pytest.mark.parametrize(
     ("error", "expected"),
     [
-        (UpworkAuthError("auth"), "notify_auth_once"),
+        (UpworkAuthError("auth"), "session_notice"),
         (LocalRateLimit(12, "reads"), "límite local, reintenta en 12 s."),
         (UpworkRateLimit("slow", retry_after=30), "Upwork pidió esperar 30s."),
         (UpworkRateLimit("slow"), "Upwork pidió esperar 60s."),
-        (OrgUidError("uid"), "notify_org_uid_once"),
+        (OrgUidError("uid"), "organization_notice"),
         (UpworkError("boom"), "Error de Upwork: boom"),
     ],
 )
@@ -631,7 +672,7 @@ async def test_buscar_handles_expected_errors(
         _owner_update(), _context(application, args=["python"])
     )
     assert sent[0] == "Buscando…"
-    if expected.startswith("notify_"):
+    if expected.endswith("_notice"):
         assert service.calls == ["search_query:python", expected]
     else:
         assert sent[1] == expected
@@ -647,7 +688,7 @@ async def test_buscar_without_query_runs_searches_paced(tmp_path, monkeypatch) -
 
     assert sent[0] == "Buscando…"
     assert service.calls == ["run_searches"]
-    assert service.kwargs == [{"paced": True}]
+    assert service.kwargs == [{"paced": True, "manual": True}]
 
 
 def test_buscar_handler_is_registered_non_blocking(tmp_path) -> None:
@@ -736,7 +777,16 @@ async def test_source_command_busy_replies_without_searching(
 
 @pytest.mark.parametrize(
     "command",
-    ["hn", "wwr", "himalayas", "jobicy", "pythonorg", "workingnomads", "freelancer"],
+    [
+        "hn",
+        "wwr",
+        "himalayas",
+        "jobicy",
+        "pythonorg",
+        "workingnomads",
+        "freelancer",
+        "contractsfinder",
+    ],
 )
 def test_source_handlers_are_registered_non_blocking(tmp_path, command) -> None:
     application, _ = _app(tmp_path)
@@ -810,7 +860,7 @@ async def test_non_upwork_link_is_refused(tmp_path, monkeypatch) -> None:
 @pytest.mark.parametrize(
     ("error", "expected_check"),
     [
-        (UpworkAuthError("auth"), "notify_auth_once"),
+        (UpworkAuthError("auth"), "session_notice"),
         (LocalRateLimit(9, "reads"), "notify:límite local, reintenta en 9 s."),
         (
             UpworkRateLimit("slow", retry_after=45),
@@ -820,7 +870,7 @@ async def test_non_upwork_link_is_refused(tmp_path, monkeypatch) -> None:
             UpworkRateLimit("slow"),
             "notify:Upwork pidió esperar 60s; no reintento ahora.",
         ),
-        (OrgUidError("uid"), "notify_org_uid_once"),
+        (OrgUidError("uid"), "organization_notice"),
         (ServiceError("sin carta"), "notify:No pude procesarlo: sin carta"),
         (UpworkError("up"), "notify:No pude procesarlo: up"),
     ],
@@ -923,7 +973,7 @@ async def test_callback_org_uid_error_requests_once(tmp_path, monkeypatch) -> No
     await _callback(application).callback(
         _callback_update("confirm:8"), _context(application)
     )
-    assert service.calls == ["confirm:8:None", "notify_org_uid_once"]
+    assert service.calls == ["confirm:8:None", "organization_notice"]
     assert sent == []
 
 
@@ -949,7 +999,7 @@ async def test_scheduled_search_handles_expected_errors(
 
     service.errors["run_searches"] = UpworkAuthError("auth")
     await _job(application, "run_search").callback(_context(application))
-    assert "notify_auth_once" in service.calls
+    assert "session_notice" in service.calls
 
     service.errors["run_searches"] = LocalRateLimit(0.1, "reads")
     await _job(application, "run_search").callback(_context(application))
@@ -963,7 +1013,7 @@ async def test_scheduled_search_handles_expected_errors(
 
     service.errors["run_searches"] = OrgUidError("uid")
     await _job(application, "run_search").callback(_context(application))
-    assert "notify_org_uid_once" in service.calls
+    assert "organization_notice" in service.calls
 
     service.errors["run_searches"] = UpworkError("up")
     await _job(application, "run_search").callback(_context(application))
@@ -987,6 +1037,7 @@ def _interval_app(tmp_path):
     return build_application(settings, service), service
 
 
+@pytest.mark.usefixtures("at_noon")
 async def test_long_retry_is_left_to_the_regular_tick(tmp_path, monkeypatch) -> None:
     application, service = _interval_app(tmp_path)
     _patch_send(monkeypatch)
@@ -997,6 +1048,7 @@ async def test_long_retry_is_left_to_the_regular_tick(tmp_path, monkeypatch) -> 
     assert [j for j in application.job_queue.jobs() if j.name == "search-retry"] == []
 
 
+@pytest.mark.usefixtures("at_noon")
 async def test_short_retry_replaces_the_pending_job(tmp_path, monkeypatch) -> None:
     application, service = _interval_app(tmp_path)
     _patch_send(monkeypatch)
@@ -1011,6 +1063,30 @@ async def test_short_retry_replaces_the_pending_job(tmp_path, monkeypatch) -> No
     assert len(retry) == 1
 
 
+@pytest.mark.usefixtures("at_noon")
+async def test_search_retry_resumes_the_interrupted_cycle(
+    tmp_path, monkeypatch
+) -> None:
+    application, service = _interval_app(tmp_path)
+    _patch_send(monkeypatch)
+    service.errors["run_searches"] = LocalRateLimit(30, "search")
+
+    await _job(application, "run_tick").callback(_context(application))
+    retry = next(j for j in application.job_queue.jobs() if j.name == "search-retry")
+    assert retry.data == {"resume_search": True}
+
+    service.errors.pop("run_searches")
+    context = _context(application)
+    context.job = retry
+    await retry.callback(context)
+
+    assert service.kwargs[-1] == {
+        "paced": True,
+        "resume": True,
+        "only": {"upwork"},
+    }
+
+
 async def test_scheduled_search_success_and_silent_report(
     tmp_path, monkeypatch
 ) -> None:
@@ -1021,6 +1097,7 @@ async def test_scheduled_search_success_and_silent_report(
         "sync_invitations",
         "redeliver_cards",
         "run_searches",
+        "notify_waiting_jobs",
         "poll_client_replies",
     ]
     assert sent == []
@@ -1071,6 +1148,8 @@ def test_run_builds_application_and_starts_polling(tmp_path, monkeypatch) -> Non
     polling: list[bool] = []
 
     class FakeApplication:
+        bot_data: dict = {}
+
         def run_polling(self) -> None:
             polling.append(True)
 
@@ -1129,6 +1208,63 @@ async def test_resultado_reply_uses_replied_lead_for_multiword(
     assert service.calls == ["set_outcome_manual:5:sin respuesta"]
 
 
+@pytest.mark.parametrize(
+    ("language", "args", "sent", "expected"),
+    [
+        (
+            "es",
+            ["42", "enviado"],
+            True,
+            "«Job» queda como enviada, con la fecha del intento.",
+        ),
+        (
+            "es",
+            ["42", "not_sent"],
+            False,
+            "«Job» queda como no enviada. No reintento nada. Pista.",
+        ),
+        (
+            "en",
+            ["42", "sent"],
+            True,
+            "“Job” is now marked as sent, on the day of the attempt.",
+        ),
+        (
+            "en",
+            ["42", "no", "enviado"],
+            False,
+            "“Job” is now marked as not sent. I will not retry it. Pista.",
+        ),
+    ],
+)
+async def test_resultado_settles_an_unknown_send(
+    tmp_path, monkeypatch, language, args, sent, expected
+) -> None:
+    settings = make_settings(tmp_path)
+    settings.telegram_bot_token = "123456:test-token"
+    settings.telegram_chat_id = OWNER
+    settings.ui_language = language
+    service = StubService()
+    application = build_application(settings, service)
+    messages = _patch_send(monkeypatch)
+    calls = []
+
+    def settle_send(lead_id, *, sent):
+        calls.append((lead_id, sent))
+        return SimpleNamespace(shown_title="Job")
+
+    service.settle_send = settle_send
+    service.not_sent_hint = lambda lead: "Pista."
+    handler = _command(application, "resultado")
+
+    update = _owner_update(effective_message=SimpleNamespace(reply_to_message=None))
+    await handler.callback(update, _context(application, args=args))
+
+    assert calls == [(42, sent)]
+    assert messages == [expected]
+    assert service.calls == []
+
+
 async def test_reporte_rejects_non_positive_days(tmp_path, monkeypatch) -> None:
     application, service = _app(tmp_path)
     sent = _patch_send(monkeypatch)
@@ -1165,3 +1301,17 @@ async def test_scheduled_search_redelivers_cards_before_searching(
     await run_search.callback(_context(application))
 
     assert service.calls.index("redeliver_cards") < service.calls.index("run_searches")
+
+
+async def test_buscar_without_query_reports_a_budget_note(
+    tmp_path, monkeypatch
+) -> None:
+    application, service = _app(tmp_path)
+    service.last_search_note = "La cuota de búsquedas no permitió correr todo."
+    sent = _patch_send(monkeypatch)
+
+    await _command(application, "buscar").callback(
+        _owner_update(), _context(application)
+    )
+
+    assert sent == ["Buscando…", "La cuota de búsquedas no permitió correr todo."]

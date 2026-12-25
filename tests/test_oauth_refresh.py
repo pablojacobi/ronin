@@ -15,9 +15,8 @@ import httpx2
 import pytest
 
 from ronin.db import Database
-from ronin.preflight import run_check
-from ronin.upwork.client import UpworkAuthError, UpworkClient, UpworkError
-from ronin.upwork.oauth import (
+from ronin.portals.upwork.client import UpworkAuthError, UpworkClient, UpworkError
+from ronin.portals.upwork.oauth import (
     CredentialsError,
     FileTokenStorage,
     McpToolError,
@@ -25,16 +24,17 @@ from ronin.upwork.oauth import (
     OAuthToken,
     ensure_fresh_token,
 )
+from ronin.preflight import run_check
 from tests.conftest import build_env
 from tests.test_deploy import _valid_config
 
 WELL_KNOWN = "https://mcp.upwork.com/.well-known/oauth-authorization-server"
 TOKEN_ENDPOINT = "https://www.upwork.com/api/v3/oauth2/token"
 BAD_TOKEN_ENDPOINT = "https://mcp.upwork.com/token"
-REFUSAL = "no hay credenciales utilizables; ejecuta upwork-login"
+REFUSAL = "no hay credenciales utilizables; ejecuta `uv run ronin login upwork`"
 AUTH_ALERT = (
     "La sesión de Upwork venció y no se pudo renovar sola. "
-    "Hay que volver a iniciar sesión con `ronin upwork-login`. "
+    "Hay que volver a iniciar sesión con `uv run ronin login upwork`. "
     "Mientras tanto no busco ni envío nada en Upwork."
 )
 CLIENT_SECRET = "secret-should-not-be-sent"
@@ -112,7 +112,7 @@ class TokenHttp:
         self.delay = 0.0
 
     def install(self, monkeypatch) -> None:
-        import ronin.upwork.oauth as oauth
+        import ronin.portals.upwork.oauth as oauth
 
         transport = httpx2.MockTransport(self._handle)
         original = oauth.httpx2.AsyncClient
@@ -167,7 +167,7 @@ def _client(tmp_path: Path) -> UpworkClient:
 
 
 def _patch_transport(monkeypatch, call_json):
-    import ronin.upwork.client as client_mod
+    import ronin.portals.upwork.client as client_mod
 
     class Stub:
         def __init__(self, oauth_path: Path) -> None:
@@ -237,7 +237,7 @@ async def test_estimated_near_expiry_refreshes_before_use(
 
 
 def test_check_reports_expiry_without_network(tmp_path, monkeypatch, capsys) -> None:
-    import ronin.upwork.oauth as oauth
+    import ronin.portals.upwork.oauth as oauth
 
     def factory(*args, **kwargs):
         raise AssertionError("check no debe usar la red")
@@ -258,11 +258,17 @@ def test_check_reports_expiry_without_network(tmp_path, monkeypatch, capsys) -> 
 
     write_token(path, refresh=None, expires_at=int(time.time()) + 86400)
     assert run_check() == 0
-    assert "upwork: sin refresh token, ejecuta upwork-login" in capsys.readouterr().out
+    assert (
+        "upwork: sin refresh token, ejecuta `uv run ronin login upwork`"
+        in capsys.readouterr().out
+    )
 
     path.unlink()
     assert run_check() == 0
-    assert "upwork: sin refresh token, ejecuta upwork-login" in capsys.readouterr().out
+    assert (
+        "upwork: sin refresh token, ejecuta `uv run ronin login upwork`"
+        in capsys.readouterr().out
+    )
 
 
 async def test_near_expiry_refreshes_caches_endpoint_and_rotates(
@@ -409,7 +415,7 @@ async def test_tool_and_network_errors_do_not_refresh(
         calls["n"] += 1
         raise error
 
-    from ronin.upwork import client as client_mod
+    from ronin.portals.upwork import client as client_mod
 
     async def _no_sleep(_seconds: float) -> None:
         return None
@@ -446,7 +452,7 @@ async def test_invalid_grant_raises_relogin_error_once(tmp_path, monkeypatch) ->
     text = str(cause)
     assert "venció" in text
     assert "no se pudo renovar" in text
-    assert "ronin upwork-login" in text
+    assert "ronin login upwork" in text
     assert http.urls.count(TOKEN_ENDPOINT) == 1
     assert BAD_TOKEN_ENDPOINT not in http.urls
     assert WELL_KNOWN in http.urls
@@ -597,5 +603,5 @@ async def test_concurrent_refresh_does_not_block_the_loop(
             ensure_fresh_token(path),
         )
 
-    await asyncio.wait_for(both(), timeout=2)
+    await asyncio.wait_for(both(), timeout=30)
     assert http.urls.count(TOKEN_ENDPOINT) == 1

@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from .errors import BilingualError
+
 STATUSES = (
     "new",
     "scored",
@@ -58,7 +60,9 @@ OUTCOME_RANK = {
     "hired": 7,
 }
 
-OUTCOME_SOURCES = ("upwork_api", "owner", "email", "auto")
+# Valor guardado en la base cuando el estado lo dio la API del portal.
+PORTAL_OUTCOME_SOURCE = "upwork_api"
+OUTCOME_SOURCES = (PORTAL_OUTCOME_SOURCE, "owner", "email", "auto")
 
 REPLIED_OUTCOMES = frozenset({"replied", "interview", "offer", "hired"})
 INTERVIEW_OUTCOMES = frozenset({"interview", "offer", "hired"})
@@ -69,15 +73,18 @@ def outcome_rank(value: str | None) -> int:
     return OUTCOME_RANK.get(value or "none", 0)
 
 
-class StateError(RuntimeError):
+class StateError(BilingualError):
     pass
 
 
 def check_transition(current: str, new: str) -> None:
     if current not in TRANSITIONS:
-        raise StateError(f"estado desconocido: {current}")
+        raise StateError(f"estado desconocido: {current}", f"unknown state: {current}")
     if new not in TRANSITIONS[current]:
-        raise StateError(f"transición inválida: {current} -> {new}")
+        raise StateError(
+            f"transición inválida: {current} -> {new}",
+            f"invalid transition: {current} -> {new}",
+        )
 
 
 @dataclass(slots=True)
@@ -113,6 +120,11 @@ class Lead:
     @property
     def key(self) -> tuple[str, str]:
         return (self.source, self.job_id)
+
+    @property
+    def shown_title(self) -> str:
+        """El título, o el id si la limpieza de 24 h ya lo borró."""
+        return self.title or f"lead {self.id}"
 
 
 def utcnow() -> datetime:

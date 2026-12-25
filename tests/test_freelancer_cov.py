@@ -6,7 +6,8 @@ import httpx
 import pytest
 
 from ronin.config import Rubric
-from ronin.freelancer import (
+from ronin.http import Http, HttpError
+from ronin.portals.freelancer.client import (
     DEFAULT_QUERIES,
     TOKEN_HEADER,
     FreelancerAmbiguousError,
@@ -36,7 +37,6 @@ from ronin.freelancer import (
     project_to_raw,
     project_url,
 )
-from ronin.http import Http, HttpError
 from tests.conftest import REPO
 
 FIXTURES = REPO / "tests" / "fixtures"

@@ -1,0 +1,7 @@
+A note for the assistant. Show the three paragraphs that follow, each on its own, then ask "Do you understand?"
+
+Example term one. You and the client write down the work, the price and the delivery date before anything begins.
+
+Example term two. The client pays into a shared jar, and the jar opens when both agree that the work is finished.
+
+Example term three. If you do not agree, a third person listens to both and decides what happens to the jar.

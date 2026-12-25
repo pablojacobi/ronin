@@ -10,7 +10,7 @@ from ronin.models import Lead
 from ronin.pricing import decide_amount
 from ronin.rubric import REPUTATION_LANE, reputation_eligibility
 from ronin.service import LimitRefused, SearchStats, render_search_stats
-from tests.conftest import job_raw, score_payload
+from tests.conftest import job_raw, score_payload, use_upwork
 
 
 def lane_config(**overrides) -> dict:
@@ -63,14 +63,14 @@ def check(
     job: dict | None = None,
     scored: dict | None = None,
     *,
-    source: str | None = "upwork",
+    client_signals: bool = True,
     payment_verified: bool = True,
     config: dict | None = None,
 ) -> tuple[bool, list[str]]:
     return reputation_eligibility(
         job or unit_job(),
         scored or unit_scored(),
-        source=source,
+        client_signals=client_signals,
         payment_verified=payment_verified,
         reputation=config or lane_config(),
     )
@@ -85,7 +85,7 @@ def test_base_lead_is_eligible() -> None:
 @pytest.mark.parametrize(
     ("overrides", "reason"),
     [
-        ({"source": "freelancer"}, "not_upwork"),
+        ({"client_signals": False}, "no_client_signals"),
         ({"scored": unit_scored(discard_reason="mobile app")}, "discard_reason"),
         ({"scored": unit_scored(decision="card")}, "decision"),
         ({"job": unit_job(fixed_amount=20)}, "budget"),
@@ -131,7 +131,7 @@ def test_each_condition_can_fail(overrides: dict, reason: str) -> None:
     params = {
         "job": overrides.get("job"),
         "scored": overrides.get("scored"),
-        "source": overrides.get("source", "upwork"),
+        "client_signals": overrides.get("client_signals", True),
         "payment_verified": overrides.get("payment_verified", True),
         "config": overrides.get("config"),
     }
@@ -292,7 +292,9 @@ async def test_lane_card_bids_the_client_budget(env) -> None:
     set_lane_config(env)
     env.llm.score_data = _lane_score()
 
-    lead = await env.service.ingest_job(_lane_job(), payment_verified=True)
+    lead = await env.service.ingest_job(
+        _lane_job(), source="upwork", payment_verified=True
+    )
 
     assert lead.decision == REPUTATION_LANE
     assert lead.meta["lane"] == REPUTATION_LANE
@@ -304,7 +306,9 @@ async def test_lane_card_bids_the_client_budget(env) -> None:
 
 async def test_normal_card_is_left_unchanged(env) -> None:
     set_lane_config(env)
-    lead = await env.service.ingest_job(job_raw(), payment_verified=True)
+    lead = await env.service.ingest_job(
+        job_raw(), source="upwork", payment_verified=True
+    )
 
     assert lead.decision == "card"
     assert "lane" not in lead.meta
@@ -314,12 +318,16 @@ async def test_normal_card_is_left_unchanged(env) -> None:
 async def test_invited_lead_keeps_its_normal_path(env, monkeypatch) -> None:
     set_lane_config(env)
     monkeypatch.setattr(
-        "ronin.service.reputation_eligibility", lambda *args, **kwargs: (True, [])
+        "ronin.service.ingest.reputation_eligibility",
+        lambda *args, **kwargs: (True, []),
     )
     env.llm.score_data = _lane_score()
 
     lead = await env.service.ingest_job(
-        _lane_job(id="invited-lane"), payment_verified=True, invited=True
+        _lane_job(id="invited-lane"),
+        source="upwork",
+        payment_verified=True,
+        invited=True,
     )
 
     assert lead.decision == "card"
@@ -335,7 +343,9 @@ async def test_discard_is_never_overridden(env) -> None:
     data["discard_reason"] = "mobile apps"
     env.llm.score_data = data
 
-    lead = await env.service.ingest_job(_lane_job(), payment_verified=True)
+    lead = await env.service.ingest_job(
+        _lane_job(), source="upwork", payment_verified=True
+    )
 
     assert lead.decision == "discard"
     assert lead.status == "discarded"
@@ -348,7 +358,7 @@ async def test_until_hired_cap_keeps_the_normal_decision(env) -> None:
     env.llm.score_data = _lane_score()
 
     lead = await env.service.ingest_job(
-        _lane_job(id="cap-hired"), payment_verified=True
+        _lane_job(id="cap-hired"), source="upwork", payment_verified=True
     )
 
     assert lead.decision == "digest"
@@ -360,7 +370,9 @@ async def test_per_week_cap_keeps_the_normal_decision(env) -> None:
     add_lane_sent(env, "lane-week")
     env.llm.score_data = _lane_score()
 
-    lead = await env.service.ingest_job(_lane_job(id="cap-week"), payment_verified=True)
+    lead = await env.service.ingest_job(
+        _lane_job(id="cap-week"), source="upwork", payment_verified=True
+    )
 
     assert lead.decision == "digest"
     assert "lane" not in lead.meta
@@ -372,7 +384,7 @@ async def test_lane_connects_cap_keeps_the_normal_decision(env) -> None:
     env.llm.score_data = _lane_score()
 
     lead = await env.service.ingest_job(
-        _lane_job(id="cap-connects"), payment_verified=True
+        _lane_job(id="cap-connects"), source="upwork", payment_verified=True
     )
 
     assert lead.decision == "digest"
@@ -386,7 +398,7 @@ async def test_global_connects_cap_keeps_the_normal_decision(env) -> None:
     env.llm.score_data = _lane_score()
 
     lead = await env.service.ingest_job(
-        _lane_job(id="cap-global"), payment_verified=True
+        _lane_job(id="cap-global"), source="upwork", payment_verified=True
     )
 
     assert lead.decision == "digest"
@@ -411,13 +423,16 @@ async def test_lane_does_not_auto_send_when_disabled(env) -> None:
     env.settings.auto_send = True
     env.llm.score_data = _lane_score()
 
-    lead = await env.service.ingest_job(_lane_job(), payment_verified=True)
+    lead = await env.service.ingest_job(
+        _lane_job(), source="upwork", payment_verified=True
+    )
 
     assert lead.status == "carded"
     assert env.mcp.count("create_proposal_preview") == 0
 
 
 def test_status_text_shows_the_lane(env) -> None:
+    use_upwork(env)
     set_lane_config(env)
     text = env.service.status_text()
     assert "Carril reputación: abierto" in text
@@ -499,6 +514,7 @@ async def test_hourly_lane_draft_pricing_matches_the_bid(env) -> None:
             proposals_tier=None,
             client_record={"jobs_with_hires": 1},
         ),
+        source="upwork",
         payment_verified=True,
     )
 
@@ -512,7 +528,7 @@ async def test_fixed_lane_draft_pricing_matches_the_bid(env) -> None:
     env.llm.score_data = _lane_score()
 
     lead = await env.service.ingest_job(
-        _lane_job(id="fixed-lane"), payment_verified=True
+        _lane_job(id="fixed-lane"), source="upwork", payment_verified=True
     )
 
     assert lead.decision == REPUTATION_LANE
@@ -540,14 +556,18 @@ async def test_lane_auto_send_requires_both_switches(env) -> None:
     }
 
     env.llm.score_data = _lane_score()
-    lead = await env.service.ingest_job(_lane_job(id="gate-off"), payment_verified=True)
+    lead = await env.service.ingest_job(
+        _lane_job(id="gate-off"), source="upwork", payment_verified=True
+    )
     assert lead.decision == REPUTATION_LANE
     assert lead.status == "carded"
     assert env.mcp.count("manage_proposals") == 0
 
     set_lane_config(env, auto_send=True)
     env.llm.score_data = _lane_score()
-    auto = await env.service.ingest_job(_lane_job(id="gate-on"), payment_verified=True)
+    auto = await env.service.ingest_job(
+        _lane_job(id="gate-on"), source="upwork", payment_verified=True
+    )
     assert auto.decision == REPUTATION_LANE
     assert env.mcp.count("manage_proposals") == 1
 
@@ -556,7 +576,7 @@ async def test_lane_cap_closed_before_confirm_refuses(env) -> None:
     set_lane_config(env, per_week=1)
     env.llm.score_data = _lane_score()
     lead = await env.service.ingest_job(
-        _lane_job(id="confirm-lane"), payment_verified=True
+        _lane_job(id="confirm-lane"), source="upwork", payment_verified=True
     )
     add_lane_sent(env, "lane-closes-confirm")
     lead = env.db.get_lead(lead.id)
@@ -574,7 +594,7 @@ async def test_lane_cap_closed_before_confirm_refuses(env) -> None:
 
 async def test_sunday_send_is_not_counted_on_monday(env) -> None:
     set_lane_config(env, per_week=1)
-    env.settings.timezone = "America/Santiago"
+    env.settings.timezone = "Etc/GMT+3"
     env.service.clock = lambda: datetime(2026, 12, 14, 3, 30, tzinfo=UTC)
     add_lane_sent(
         env,
@@ -589,6 +609,7 @@ async def test_sunday_send_is_not_counted_on_monday(env) -> None:
             created_date="2026-12-14T02:30:00+00:00",
             published_date="2026-12-14T02:30:00+00:00",
         ),
+        source="upwork",
         payment_verified=True,
     )
 
@@ -599,7 +620,9 @@ async def test_lane_card_first_line_is_the_lane_sentence(env) -> None:
     set_lane_config(env)
     env.llm.score_data = _lane_score()
 
-    await env.service.ingest_job(_lane_job(id="first-line"), payment_verified=True)
+    await env.service.ingest_job(
+        _lane_job(id="first-line"), source="upwork", payment_verified=True
+    )
 
     first_line = env.notifier.messages[-1].splitlines()[0]
     assert first_line == (
@@ -611,13 +634,13 @@ async def test_lane_cards_cap_keeps_the_normal_decision(env) -> None:
     set_lane_config(env, cards_per_day=1)
     env.llm.score_data = _lane_score()
     first = await env.service.ingest_job(
-        _lane_job(id="card-one"), payment_verified=True
+        _lane_job(id="card-one"), source="upwork", payment_verified=True
     )
     assert first.decision == REPUTATION_LANE
 
     env.llm.score_data = _lane_score()
     second = await env.service.ingest_job(
-        _lane_job(id="card-two"), payment_verified=True
+        _lane_job(id="card-two"), source="upwork", payment_verified=True
     )
 
     assert second.decision in {"stored", "digest"}
@@ -655,6 +678,7 @@ async def test_lane_cards_cap_resets_the_next_day(env) -> None:
             created_date="2026-12-15T11:00:00+00:00",
             published_date="2026-12-15T11:00:00+00:00",
         ),
+        source="upwork",
         payment_verified=True,
     )
 
@@ -674,13 +698,13 @@ async def test_lane_cards_cap_counts_by_carding_time_not_creation(env) -> None:
     env.llm.score_data = _lane_score()
 
     first = await env.service.ingest_job(
-        _lane_job(id="backlog-lane"), payment_verified=True
+        _lane_job(id="backlog-lane"), source="upwork", payment_verified=True
     )
     assert first.decision == REPUTATION_LANE
 
     env.llm.score_data = _lane_score()
     second = await env.service.ingest_job(
-        _lane_job(id="fresh-after-backlog"), payment_verified=True
+        _lane_job(id="fresh-after-backlog"), source="upwork", payment_verified=True
     )
 
     assert second.decision in {"stored", "digest"}
@@ -704,7 +728,9 @@ async def test_lane_daily_cap_holds_during_send_outage(env) -> None:
         env.llm.score_data = _lane_score()
         leads.append(
             await env.service.ingest_job(
-                _lane_job(id=f"lane-outage-{index}"), payment_verified=True
+                _lane_job(id=f"lane-outage-{index}"),
+                source="upwork",
+                payment_verified=True,
             )
         )
 
@@ -721,7 +747,7 @@ async def test_failed_lane_draft_does_not_use_a_daily_slot(env) -> None:
     env.llm.draft_error = LlmError("sin borrador")
 
     failed = await env.service.ingest_job(
-        _lane_job(id="lane-draft-fails"), payment_verified=True
+        _lane_job(id="lane-draft-fails"), source="upwork", payment_verified=True
     )
     assert failed.status == "error"
     assert "lane_carded_at" not in failed.meta
@@ -736,7 +762,7 @@ async def test_failed_lane_draft_does_not_use_a_daily_slot(env) -> None:
     env.llm.draft_error = None
     env.llm.score_data = _lane_score()
     retry = await env.service.ingest_job(
-        _lane_job(id="lane-draft-retry"), payment_verified=True
+        _lane_job(id="lane-draft-retry"), source="upwork", payment_verified=True
     )
 
     assert retry.decision == REPUTATION_LANE
@@ -747,7 +773,7 @@ async def test_prepare_refuses_when_the_lane_is_closed(env) -> None:
     set_lane_config(env, per_week=1)
     env.llm.score_data = _lane_score()
     lead = await env.service.ingest_job(
-        _lane_job(id="prepare-lane"), payment_verified=True
+        _lane_job(id="prepare-lane"), source="upwork", payment_verified=True
     )
     assert lead.decision == REPUTATION_LANE
     add_lane_sent(env, "lane-closes-prepare")
@@ -762,7 +788,7 @@ async def test_prepare_lane_cap_runs_before_the_upwork_checks(env) -> None:
     set_lane_config(env, per_week=1)
     env.llm.score_data = _lane_score()
     lead = await env.service.ingest_job(
-        _lane_job(id="prepare-no-reads"), payment_verified=True
+        _lane_job(id="prepare-no-reads"), source="upwork", payment_verified=True
     )
     assert lead.decision == REPUTATION_LANE
     add_lane_sent(env, "lane-closes-before-reads")
@@ -776,6 +802,7 @@ async def test_prepare_lane_cap_runs_before_the_upwork_checks(env) -> None:
 
 
 def test_status_text_is_unchanged_when_the_lane_is_off(env) -> None:
+    use_upwork(env)
     env.service.rubric.raw.pop("reputation", None)
     absent = env.service.status_text()
     env.service.rubric.raw["reputation"] = lane_config(enabled=False)

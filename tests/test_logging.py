@@ -4,7 +4,13 @@ import logging
 import stat
 
 from ronin.logging_setup import configure_logging, reset_logging
-from tests.conftest import build_env, draft_payload, job_raw, score_payload
+from tests.conftest import (
+    build_env,
+    draft_payload,
+    job_raw,
+    score_payload,
+    use_upwork,
+)
 
 
 def _ronin_handlers() -> list[logging.Handler]:
@@ -14,7 +20,7 @@ def _ronin_handlers() -> list[logging.Handler]:
 def test_logging_rotates_at_midnight_and_keeps_14_days(tmp_path) -> None:
     data_dir = tmp_path / "data"
     try:
-        configure_logging(data_dir)
+        configure_logging(data_dir, "Etc/GMT+3")
         handlers = _ronin_handlers()
         stream = next(h for h in handlers if not isinstance(h, logging.FileHandler))
         file_handler = next(h for h in handlers if isinstance(h, logging.FileHandler))
@@ -22,7 +28,7 @@ def test_logging_rotates_at_midnight_and_keeps_14_days(tmp_path) -> None:
         assert stream.level == logging.INFO
         assert file_handler.backupCount == 14
         assert file_handler.when.lower() == "midnight"
-        expected_zone = "America/Santiago"
+        expected_zone = "Etc/GMT+3"
         assert file_handler.timezone.key == expected_zone
         assert file_handler.baseFilename == str(data_dir / "logs" / "ronin.log")
         assert stat.S_IMODE((data_dir / "logs").stat().st_mode) == 0o700
@@ -45,7 +51,7 @@ def test_noisy_loggers_do_not_emit_info(tmp_path, caplog) -> None:
 
 
 async def test_full_fake_run_logs_events_not_content(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     env.settings.telegram_bot_token = "fake-test"
     env.settings.telegram_chat_id = 987654321
     title = "Titulo Unico Del Job"

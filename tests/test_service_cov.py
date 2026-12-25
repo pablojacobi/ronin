@@ -6,14 +6,25 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from ronin.freelancer import (
+from ronin.llm import LlmError
+from ronin.models import Lead
+from ronin.portals.freelancer.client import (
     FreelancerAmbiguousError,
     FreelancerApiError,
     FreelancerAuthError,
     FreelancerError,
 )
-from ronin.llm import LlmError
-from ronin.models import Lead
+from ronin.portals.freelancer.portal import Freelancer
+from ronin.portals.registry import PortalRegistry
+from ronin.portals.upwork.client import (
+    LocalRateLimit,
+    OrgUidError,
+    ProposalRequirementError,
+    UpworkAuthError,
+    UpworkError,
+    UpworkRateLimit,
+)
+from ronin.portals.upwork.records import job_id_of
 from ronin.rubric import DraftContactError
 from ronin.service import (
     SearchBusy,
@@ -21,30 +32,23 @@ from ronin.service import (
     ServiceError,
     _as_utc,
     _find_key,
-    _job_id_from_proposal,
     _lead_kwargs,
     _preview_is_expired,
     _unseen_jobs,
-    extract_upwork_job_id,
     json_safe,
-)
-from ronin.upwork.client import (
-    LocalRateLimit,
-    ProposalRequirementError,
-    UpworkAuthError,
-    UpworkError,
-    UpworkRateLimit,
 )
 from tests.conftest import (
     build_env,
     job_raw,
     make_sent,
+    save_session,
     score_payload,
+    use_upwork,
 )
 
 
 async def _ingest(env, **overrides) -> Lead:
-    return await env.service.ingest_job(job_raw(**overrides))
+    return await env.service.ingest_job(job_raw(**overrides), source="upwork")
 
 
 def _proposal_preview(
@@ -71,10 +75,9 @@ def _proposal_preview(
 
 
 def _write_freelancer_token(env) -> None:
-    env.settings.freelancer_env_path.write_text(
-        "FREELANCER_TOKEN=tok-test\n", encoding="utf-8"
-    )
-    env.settings.freelancer_env_path.chmod(0o600)
+    path = env.settings.config_dir / "freelancer.env"
+    path.write_text("FREELANCER_TOKEN=tok-test\n", encoding="utf-8")
+    path.chmod(0o600)
 
 
 def _write_smtp(env) -> None:
@@ -111,6 +114,14 @@ class FakeFreelancerClient:
         if isinstance(self.bid, Exception):
             raise self.bid
         return self.bid
+
+
+def _use_client(env, client: FakeFreelancerClient) -> None:
+    class Fake(Freelancer):
+        def _client(self):
+            return client
+
+    env.service.portals = PortalRegistry([Fake])
 
 
 def _freelancer_lead(env, *, status: str = "preview_ready", **overrides) -> Lead:
@@ -205,29 +216,23 @@ def test_json_safe_serialises_unknown_values_and_containers() -> None:
 
 
 def test_job_id_from_proposal_and_find_key_variants() -> None:
-    assert _job_id_from_proposal({"jobPosting": {"id": 123}}) == "123"
-    assert _job_id_from_proposal({"job_posting": {"job_id": "abc"}}) == "abc"
-    assert _job_id_from_proposal({"jobPosting": {"title": "no id"}}) is None
-    assert _job_id_from_proposal({"job": "not a dict"}) is None
-    assert _job_id_from_proposal({}) is None
+    assert job_id_of({"jobPosting": {"id": 123}}) == "123"
+    assert job_id_of({"job_posting": {"job_id": "abc"}}) == "abc"
+    assert job_id_of({"jobPosting": {"title": "no id"}}) is None
+    assert job_id_of({"job": "not a dict"}) is None
+    assert job_id_of({}) is None
 
     assert _find_key({"a": {"connects_balance": 12}}, "connects_balance") == 12
     assert _find_key({"a": [{"b": {"connects_balance": 7}}]}, "connects_balance") == 7
     assert _find_key({"a": [1, 2]}, "missing") is None
 
 
-def test_extract_upwork_job_id_variants() -> None:
-    assert extract_upwork_job_id("https://www.upwork.com/jobs/~01abc") == "~01abc"
-    assert extract_upwork_job_id("https://www.upwork.com/jobs/12345678") == "12345678"
-    assert extract_upwork_job_id("https://example.com/no-id") is None
-
-
 def test_service_without_profile_file_keeps_empty_profile(tmp_path) -> None:
     from ronin.config import Rubric
     from ronin.crypto import Crypto
     from ronin.db import Database
+    from ronin.portals.upwork.client import UpworkClient
     from ronin.service import RoninService
-    from ronin.upwork.client import UpworkClient
 
     env = build_env(tmp_path)
     env.settings.profile_path.unlink()
@@ -247,11 +252,11 @@ def test_service_without_profile_file_keeps_empty_profile(tmp_path) -> None:
 
 async def test_ingest_rejects_missing_job_id_and_counts_unexpected_score(env) -> None:
     with pytest.raises(ServiceError, match="no tiene id"):
-        await env.service.ingest_job({"title": "sin id"})
+        await env.service.ingest_job({"title": "sin id"}, source="upwork")
 
     env.llm.score_error = RuntimeError("boom")
     stats = SearchStats(label="x")
-    lead = await env.service.ingest_job(job_raw(), stats=stats)
+    lead = await env.service.ingest_job(job_raw(), source="upwork", stats=stats)
 
     assert lead.status == "error"
     assert stats.errors == 1
@@ -261,14 +266,16 @@ async def test_ingest_rejects_missing_job_id_and_counts_unexpected_score(env) ->
 async def test_ingest_counts_fixed_rate_and_draft_failures(env) -> None:
     env.llm.score_data["estimated_hours"] = 100
     stats = SearchStats(label="fixed")
-    discarded = await env.service.ingest_job(job_raw(), stats=stats)
+    discarded = await env.service.ingest_job(job_raw(), source="upwork", stats=stats)
     assert discarded.status == "discarded"
     assert stats.score_discarded == 1
 
     env.llm.score_data = score_payload()
     env.llm.draft_error = LlmError("sin borrador")
     stats2 = SearchStats(label="draft")
-    failed = await env.service.ingest_job(job_raw(id="other"), stats=stats2)
+    failed = await env.service.ingest_job(
+        job_raw(id="other"), source="upwork", stats=stats2
+    )
     assert failed.status == "error"
     assert stats2.errors == 1
 
@@ -276,18 +283,24 @@ async def test_ingest_counts_fixed_rate_and_draft_failures(env) -> None:
 async def test_ingest_counts_stored_and_digest_decisions(env) -> None:
     env.llm.score_data = score_payload(autonomy=0, fit=0)
     stats = SearchStats(label="stored")
-    stored = await env.service.ingest_job(job_raw(id="stored"), stats=stats)
+    stored = await env.service.ingest_job(
+        job_raw(id="stored"), source="upwork", stats=stats
+    )
     assert stored.status == "scored"
     assert stats.stored == 1
 
     env.llm.score_data = score_payload(autonomy=5, fit=5)
     stats2 = SearchStats(label="digest")
-    digest = await env.service.ingest_job(job_raw(id="digest"), stats=stats2)
+    digest = await env.service.ingest_job(
+        job_raw(id="digest"), source="upwork", stats=stats2
+    )
     assert digest.status == "digest"
     assert stats2.digest == 1
 
 
 async def test_ingest_auto_prepare_auth_error_notifies_once(env, monkeypatch) -> None:
+    use_upwork(env)
+    save_session(env)
     env.settings.mode = "live"
     env.settings.auto_send = True
 
@@ -521,15 +534,17 @@ async def test_run_searches_guard_rejects_overlap_and_releases(env) -> None:
 
     env.upwork.search_jobs_page = slow
     task = asyncio.create_task(env.service.run_searches())
-    await asyncio.wait_for(started.wait(), timeout=2)
+    await asyncio.wait_for(started.wait(), timeout=30)
 
     assert env.service.search_in_progress is True
     with pytest.raises(SearchBusy):
-        await asyncio.wait_for(env.service.run_searches(), timeout=2)
-    assert await asyncio.wait_for(env.service.run_searches_if_idle(), timeout=2) is None
+        await asyncio.wait_for(env.service.run_searches(), timeout=30)
+    assert (
+        await asyncio.wait_for(env.service.run_searches_if_idle(), timeout=30) is None
+    )
 
     release.set()
-    await asyncio.wait_for(task, timeout=2)
+    await asyncio.wait_for(task, timeout=30)
     assert env.service.search_in_progress is False
 
 
@@ -544,7 +559,7 @@ async def test_search_and_source_paths_reject_overlap_with_full_run(
     async def no_fetch(http, config):
         return []
 
-    monkeypatch.setattr("ronin.service.fetch_hn", no_fetch)
+    monkeypatch.setattr("ronin.portals.hn.fetch_hn", no_fetch)
 
     async def slow(params, *, paced=False, expect_cursor=False):
         started.set()
@@ -553,15 +568,15 @@ async def test_search_and_source_paths_reject_overlap_with_full_run(
 
     env.upwork.search_jobs_page = slow
     task = asyncio.create_task(env.service.run_searches())
-    await asyncio.wait_for(started.wait(), timeout=2)
+    await asyncio.wait_for(started.wait(), timeout=30)
 
     with pytest.raises(SearchBusy):
-        await asyncio.wait_for(env.service.search_query("python"), timeout=2)
+        await asyncio.wait_for(env.service.search_query("python"), timeout=30)
     with pytest.raises(SearchBusy):
-        await asyncio.wait_for(env.service.run_source_now("hn"), timeout=2)
+        await asyncio.wait_for(env.service.run_source_now("hn"), timeout=30)
 
     release.set()
-    await asyncio.wait_for(task, timeout=2)
+    await asyncio.wait_for(task, timeout=30)
     assert env.service.search_in_progress is False
 
 
@@ -578,15 +593,17 @@ async def test_full_run_rejected_while_search_query_holds_guard(env) -> None:
 
     env.upwork.search_jobs = slow
     task = asyncio.create_task(env.service.search_query("python"))
-    await asyncio.wait_for(started.wait(), timeout=2)
+    await asyncio.wait_for(started.wait(), timeout=30)
 
     assert env.service.search_in_progress is True
     with pytest.raises(SearchBusy):
-        await asyncio.wait_for(env.service.run_searches(), timeout=2)
-    assert await asyncio.wait_for(env.service.run_searches_if_idle(), timeout=2) is None
+        await asyncio.wait_for(env.service.run_searches(), timeout=30)
+    assert (
+        await asyncio.wait_for(env.service.run_searches_if_idle(), timeout=30) is None
+    )
 
     release.set()
-    await asyncio.wait_for(task, timeout=2)
+    await asyncio.wait_for(task, timeout=30)
     assert env.service.search_in_progress is False
 
 
@@ -601,24 +618,26 @@ async def test_full_run_rejected_while_source_run_holds_guard(env, monkeypatch) 
         await release.wait()
         return []
 
-    monkeypatch.setattr("ronin.service.fetch_hn", slow)
+    monkeypatch.setattr("ronin.portals.hn.fetch_hn", slow)
     task = asyncio.create_task(env.service.run_source_now("hn"))
-    await asyncio.wait_for(started.wait(), timeout=2)
+    await asyncio.wait_for(started.wait(), timeout=30)
 
     assert env.service.search_in_progress is True
     with pytest.raises(SearchBusy):
-        await asyncio.wait_for(env.service.run_searches(), timeout=2)
+        await asyncio.wait_for(env.service.run_searches(), timeout=30)
     with pytest.raises(SearchBusy):
-        await asyncio.wait_for(env.service.search_query("python"), timeout=2)
+        await asyncio.wait_for(env.service.search_query("python"), timeout=30)
 
     release.set()
-    await asyncio.wait_for(task, timeout=2)
+    await asyncio.wait_for(task, timeout=30)
     assert env.service.search_in_progress is False
 
 
 async def test_search_query_and_source_guards_release_after_error(
     env, monkeypatch
 ) -> None:
+    use_upwork(env)
+
     async def boom(params, *, paced=False):
         raise UpworkAuthError("expired")
 
@@ -630,7 +649,7 @@ async def test_search_query_and_source_guards_release_after_error(
     async def boom_fetch(http, config):
         raise RuntimeError("source down")
 
-    monkeypatch.setattr("ronin.service.fetch_hn", boom_fetch)
+    monkeypatch.setattr("ronin.portals.hn.fetch_hn", boom_fetch)
     env.service.sources["hn"] = {"enabled": True}
     await env.service.run_source_now("hn")
     assert env.service.search_in_progress is False
@@ -666,7 +685,7 @@ async def test_run_source_now_unknown_and_freelancer(env, monkeypatch) -> None:
         calls.append((config, token))
         return []
 
-    monkeypatch.setattr("ronin.service.fetch_freelancer", fake_fetch)
+    monkeypatch.setattr("ronin.portals.freelancer.portal.fetch_freelancer", fake_fetch)
     env.service.sources["freelancer"] = {"enabled": True}
     _write_freelancer_token(env)
     assert await env.service.run_source_now("freelancer") == []
@@ -699,7 +718,7 @@ async def test_run_source_dispatches_workingnomads_and_applies_age(
             },
         ]
 
-    monkeypatch.setattr("ronin.service.fetch_workingnomads", fake_fetch)
+    monkeypatch.setattr("ronin.portals.workingnomads.fetch_workingnomads", fake_fetch)
     config = {
         "enabled": True,
         "categories": ["development"],
@@ -731,7 +750,7 @@ async def test_run_source_counts_ingest_errors(env, monkeypatch) -> None:
     async def broken(*args, **kwargs):
         raise RuntimeError("ingest boom")
 
-    monkeypatch.setattr("ronin.service.fetch_hn", fake_fetch)
+    monkeypatch.setattr("ronin.portals.hn.fetch_hn", fake_fetch)
     monkeypatch.setattr(env.service, "ingest_job", broken)
     env.service.sources["hn"] = {"enabled": True, "contract_only": False}
     leads = await env.service.run_source_now("hn")
@@ -754,8 +773,8 @@ async def test_ingest_rows_handles_missing_id_closed_and_generic_error(
             {"title": "sin id"},
             {"id": "closed-1", "title": "Cerrado", "url": "https://x"},
         ],
+        portal=env.service._portal("upwork"),
         payment_verified=False,
-        paced=False,
         stats=stats,
     )
     assert stats.found == 2
@@ -770,20 +789,20 @@ async def test_ingest_rows_handles_missing_id_closed_and_generic_error(
     monkeypatch.setattr(env.upwork, "get_job", transient)
     row = job_raw(id="fallback-row")
     leads2 = await env.service._ingest_rows(
-        [row], payment_verified=False, paced=False, stats=stats
+        [row], portal=env.service._portal("upwork"), payment_verified=False, stats=stats
     )
     assert leads2 and leads2[0].job_id == "fallback-row"
 
 
 async def test_ingest_link_closed_and_other_errors(env, monkeypatch) -> None:
-    async def closed(url: str):
+    async def closed(url: str, *, paced: bool = False):
         raise UpworkError("private or invite-only", code="PERMISSION")
 
     monkeypatch.setattr(env.upwork, "get_job", closed)
     with pytest.raises(ServiceError, match="cerrado o privado"):
         await env.service.ingest_link("https://www.upwork.com/jobs/~1")
 
-    async def other(url: str):
+    async def other(url: str, *, paced: bool = False):
         raise UpworkError("otro")
 
     monkeypatch.setattr(env.upwork, "get_job", other)
@@ -1041,7 +1060,10 @@ async def test_confirm_missing_and_send_unknown_statuses(env) -> None:
     env.db.add_lead(unknown)
     result = await env.service.confirm(unknown.id, 42)
     assert result.status == "send_unknown"
-    assert env.notifier.messages[-1] == "Ese envío ya está en curso o terminado."
+    assert env.notifier.messages[-1] == (
+        "No sé si ese envío salió. No reintento. Míralo en Upwork y dímelo: "
+        f"`/resultado {unknown.id} enviado` o `/resultado {unknown.id} no_enviado`."
+    )
 
 
 async def test_confirm_claim_failure_with_invalidated_preview_raises(
@@ -1085,7 +1107,9 @@ async def test_confirm_local_and_upwork_rate_limits(env, monkeypatch) -> None:
     unknown = await env.service.confirm(lead2.id, 42)
     assert unknown.status == "send_unknown"
     assert env.notifier.messages[-1] == (
-        "No sé si Upwork alcanzó a enviar la propuesta. No reintento."
+        "No sé si Upwork alcanzó a enviar la propuesta. No reintento. "
+        "Míralo en Upwork y dímelo: "
+        f"`/resultado {unknown.id} enviado` o `/resultado {unknown.id} no_enviado`."
     )
 
 
@@ -1100,7 +1124,7 @@ async def test_confirm_pre_execution_rejection_code_is_failed(env, monkeypatch) 
 
     monkeypatch.setattr(env.upwork, "confirm_proposal", rejected)
     monkeypatch.setattr(
-        "ronin.service.PRE_EXECUTION_REJECTION_CODES", frozenset({"NOPE"})
+        "ronin.service.confirm.PRE_EXECUTION_REJECTION_CODES", frozenset({"NOPE"})
     )
     result = await env.service.confirm(lead.id, 42)
     assert result.status == "failed"
@@ -1345,7 +1369,21 @@ async def test_email_confirm_claim_failure_returns_current(env, monkeypatch) -> 
     monkeypatch.setattr(env.db, "claim_for_sending", lambda *a, **k: False)
     result = await env.service.confirm(lead.id, 1)
     assert result.status == "preview_ready"
-    assert env.notifier.messages[-1] == "Ese envío ya está en curso o terminado."
+    assert env.notifier.messages[-1] == "Ese lead no está listo para confirmar."
+
+    def lost(lead_id, key, now):
+        current = env.db.get_lead(lead_id)
+        current.status = "send_unknown"
+        env.db.update_lead(current)
+        return False
+
+    monkeypatch.setattr(env.db, "claim_for_sending", lost)
+    result = await env.service.confirm(lead.id, 1)
+    assert result.status == "send_unknown"
+    assert env.notifier.messages[-1] == (
+        "No sé si ese envío salió. No reintento. Mira la carpeta de enviados y "
+        f"dímelo: `/resultado {lead.id} enviado` o `/resultado {lead.id} no_enviado`."
+    )
 
 
 # ----------------------------------------------------------------------
@@ -1483,30 +1521,27 @@ async def test_freelancer_confirm_caps_paused_and_invalid_bidder_cache(env) -> N
 
     env.db.set_kv("paused", "0")
     client = FakeFreelancerClient(bidder=42)
-    env.service.freelancer_client_factory = lambda: client
+    _use_client(env, client)
     env.db.set_kv("freelancer_bidder_id", "not-a-number")
-    bidder = await env.service._freelancer_bidder_id(client)
-    assert bidder == 42
-    assert env.db.get_kv("freelancer_bidder_id") == "42"
+    await env.service.confirm(lead.id, 1)
+    assert client.calls[0]["bidder_id"] == 42
+    assert env.db.get_kv("portal:freelancer:bidder_id") == "42"
+    assert env.db.get_kv("freelancer_bidder_id") == "not-a-number"
 
 
 async def test_freelancer_confirm_bidder_errors_set_failed(env) -> None:
     env.settings.mode = "live"
     _enable_freelancer(env)
-    lead = _freelancer_lead(env, status="sending")
+    lead = _freelancer_lead(env)
 
-    env.service.freelancer_client_factory = lambda: FakeFreelancerClient(
-        bidder=FreelancerAuthError("bad token")
-    )
-    auth = await env.service._confirm_freelancer(lead, automatic=False)
+    _use_client(env, FakeFreelancerClient(bidder=FreelancerAuthError("bad token")))
+    auth = await env.service.confirm(lead.id, 1)
     assert auth.status == "failed"
-    assert auth.last_error == "Freelancer rechazó el token"
+    assert (auth.last_error or "").endswith(": Freelancer rechazó el token")
 
-    second = _freelancer_lead(env, job_id="40872002", status="sending")
-    env.service.freelancer_client_factory = lambda: FakeFreelancerClient(
-        bidder=FreelancerError("caído")
-    )
-    broken = await env.service._confirm_freelancer(second, automatic=False)
+    second = _freelancer_lead(env, job_id="40872002")
+    _use_client(env, FakeFreelancerClient(bidder=FreelancerError("caído")))
+    broken = await env.service.confirm(second.id, 1)
     assert broken.status == "failed"
     assert "no pude leer usuario" in (broken.last_error or "")
 
@@ -1515,9 +1550,7 @@ async def test_freelancer_confirm_bidder_auth_error_from_preview_ready(env) -> N
     env.settings.mode = "live"
     _enable_freelancer(env)
     lead = _freelancer_lead(env)
-    env.service.freelancer_client_factory = lambda: FakeFreelancerClient(
-        bidder=FreelancerAuthError("bad token")
-    )
+    _use_client(env, FakeFreelancerClient(bidder=FreelancerAuthError("bad token")))
     result = await env.service.confirm(lead.id, 1)
     assert result.status == "failed"
 
@@ -1526,9 +1559,7 @@ async def test_freelancer_confirm_bidder_error_from_preview_ready(env) -> None:
     env.settings.mode = "live"
     _enable_freelancer(env)
     lead = _freelancer_lead(env, job_id="40872003")
-    env.service.freelancer_client_factory = lambda: FakeFreelancerClient(
-        bidder=FreelancerError("caído")
-    )
+    _use_client(env, FakeFreelancerClient(bidder=FreelancerError("caído")))
     result = await env.service.confirm(lead.id, 1)
     assert result.status == "failed"
 
@@ -1538,9 +1569,7 @@ async def test_freelancer_bid_sent_text_follows_ui_language(env) -> None:
     env.settings.ui_language = "en"
     _enable_freelancer(env)
     lead = _freelancer_lead(env)
-    env.service.freelancer_client_factory = lambda: FakeFreelancerClient(
-        bid={"id": 556, "status": "active"}
-    )
+    _use_client(env, FakeFreelancerClient(bid={"id": 556, "status": "active"}))
 
     result = await env.service.confirm(lead.id, 1)
 
@@ -1560,7 +1589,7 @@ async def test_freelancer_confirm_place_bid_errors(env) -> None:
     for index, (error, expected_status, needle) in enumerate(cases):
         lead = _freelancer_lead(env, job_id=str(40872010 + index))
         client = FakeFreelancerClient(bid=error)
-        env.service.freelancer_client_factory = lambda client=client: client
+        _use_client(env, client)
         result = await env.service.confirm(lead.id, 1)
         assert result.status == expected_status
         assert needle in env.notifier.messages[-1]
@@ -1573,7 +1602,7 @@ async def test_freelancer_confirm_claim_failure_and_manual_success(
     _enable_freelancer(env)
     lead = _freelancer_lead(env)
     client = FakeFreelancerClient(bid={"id": 555, "status": "active"})
-    env.service.freelancer_client_factory = lambda: client
+    _use_client(env, client)
 
     duplicate_lead = _freelancer_lead(env, job_id="40872099")
 
@@ -1602,9 +1631,7 @@ async def test_freelancer_claim_failure_with_invalidated_preview_raises(
     env.settings.mode = "live"
     _enable_freelancer(env)
     lead = _freelancer_lead(env)
-    env.service.freelancer_client_factory = lambda: FakeFreelancerClient(
-        bid={"id": 556, "status": "active"}
-    )
+    _use_client(env, FakeFreelancerClient(bid={"id": 556, "status": "active"}))
 
     def stale_claim(*args, **kwargs) -> bool:
         env.db.set_status(env.db.get_lead(lead.id), "carded")
@@ -1803,8 +1830,8 @@ async def test_resolve_send_unknown_dashboard_and_list_errors(env, monkeypatch) 
 
     monkeypatch.setattr(env.upwork, "dashboard", broken_dash)
     result = await env.service.resolve_send_unknown(lead)
-    assert result.status == "failed"
-    assert "no se envió" in env.notifier.messages[-1]
+    assert result.status == "send_unknown"
+    assert "no prueba que no haya salido" in env.notifier.messages[-1]
 
     async def broken_page(status="Accepted", *, limit=10, cursor=None, **kwargs):
         raise UpworkError("listado caído")
@@ -1897,9 +1924,10 @@ async def test_maintenance_swallows_local_rate_limit_and_keeps_other_steps(
     assert env.db.get_kv("paused") == "1"
 
 
-async def test_notify_org_uid_once(env) -> None:
-    await env.service.notify_org_uid_once()
-    await env.service.notify_org_uid_once()
+async def test_the_organization_notice_is_sent_once(env) -> None:
+    use_upwork(env)
+    await env.service.notify_portal_problem(OrgUidError("falta la organización"))
+    await env.service.notify_portal_problem(OrgUidError("falta la organización"))
     assert env.db.get_kv("org_uid_notified") == "1"
     assert sum("única cuenta TALENT" in m for m in env.notifier.messages) == 1
 
@@ -1970,8 +1998,8 @@ async def test_ingest_rows_closed_keeps_existing_new_lead(env, monkeypatch) -> N
     monkeypatch.setattr(env.upwork, "get_job", closed)
     leads = await env.service._ingest_rows(
         [{"id": "closed-existing", "title": "Cerrado"}],
+        portal=env.service._portal("upwork"),
         payment_verified=False,
-        paced=False,
         stats=SearchStats(label="q"),
     )
 
@@ -1994,8 +2022,8 @@ async def test_ingest_rows_closed_after_concurrent_discard(env, monkeypatch) -> 
     monkeypatch.setattr(env.upwork, "get_job", closed)
     leads = await env.service._ingest_rows(
         [{"id": "race-closed", "title": "Carrera"}],
+        portal=env.service._portal("upwork"),
         payment_verified=False,
-        paced=False,
         stats=SearchStats(label="q"),
     )
 

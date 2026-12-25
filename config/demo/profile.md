@@ -1,18 +1,18 @@
-# Perfil del dueño (demo)
+# Owner's profile (demo)
 
-Hechos inventados pero verosímiles, solo para el modo demo. Ni el demo ni sus
-cartas usan datos de producción.
+Made-up but plausible facts, only for demo mode. Neither the demo nor its letters use real
+data.
 
-- Nombre: Alex Rivera
-- Ubicación y zona horaria: Santiago, Chile (America/Santiago)
-- Idiomas: español nativo, inglés avanzado
-- Rol: desarrollador senior backend e IA
-- Años de experiencia: 9
-- Stack: Python (FastAPI, Django), PostgreSQL, Docker, servidores Linux
-- Integraciones: Shopify, Google Workspace, Slack, OAuth, APIs REST
-- IA: LLM, RAG, agentes, automatización con herramientas de IA
-- Datos: ETL, pipelines de datos, scraping de datos públicos
-- Trabajo: remoto, asíncrono, contratos chicos y mantenimiento
-- Entregables típicos: APIs, automatizaciones, MVPs chicos, corrección de bugs
-- Experiencia destacada: sistemas RAG sobre colecciones privadas de documentos para equipos de soporte; integraciones de pago y facturación en producción
-- Tarifa objetivo: 55 USD/h
+- Name: Alex Rivera
+- Location and time zone: Example City (UTC)
+- Languages: Spanish native, advanced English
+- Role: backend and AI development
+- Years of experience: 9
+- Stack: Python (FastAPI, Django), PostgreSQL, Docker, Linux servers
+- Integrations: Shopify, Google Workspace, Slack, OAuth, REST APIs
+- AI: LLM, RAG, agents, automation with AI tools
+- Data: ETL, data pipelines, scraping of public data
+- Way of working: remote, asynchronous, small contracts and maintenance
+- Typical deliverables: APIs, automations, small MVPs, bug fixes
+- Selected experience: RAG systems over private document collections for support teams; payment and billing integrations in production
+- Target rate: 55 USD/h

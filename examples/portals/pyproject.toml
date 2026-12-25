@@ -1,0 +1,18 @@
+[project]
+name = "ronin-example-portals"
+version = "0.1.0"
+description = "Two small example portals for Ronin"
+requires-python = ">=3.12"
+dependencies = ["ronin"]
+
+# The name on the left is the portal's name: the same as `PortalInfo.name`.
+[project.entry-points."ronin.portals"]
+exampleboard = "ronin_example_portals.board:ExampleBoard"
+examplebids = "ronin_example_portals.bids:ExampleBids"
+
+[tool.setuptools]
+packages = ["ronin_example_portals"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"

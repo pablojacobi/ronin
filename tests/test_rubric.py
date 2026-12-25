@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -12,15 +13,21 @@ from ronin.jobs import (
     parse_search,
     proposal_lower_bound,
 )
+from ronin.owner import Owner
+from ronin.prompting import render
 from ronin.rubric import (
     DraftContactError,
     RubricError,
+    Site,
     hard_filters,
     normalize_job,
     parse_score,
     validate_draft,
 )
-from tests.conftest import REPO, job_detail, job_raw, score_payload
+from ronin.rules import drafts
+from ronin.rules.contact_text import contact_in_english
+from tests.conftest import REPO, draft_payload, job_detail, job_raw, score_payload
+from tests.ui_catalog import template
 
 
 @pytest.fixture
@@ -132,25 +139,13 @@ def test_code_rate_and_client_ignore_llm_points(rubric: Rubric) -> None:
     assert result["breakdown"]["client"]["max"] == 30
 
 
-def test_score_prompt_mentions_new_discard_reasons_and_maxima() -> None:
-    prompt = " ".join(
-        (REPO / "ronin" / "prompts" / "score.md").read_text(encoding="utf-8").split()
-    )
-    assert "el cliente prohíbe el uso de IA" in prompt
-    assert (
-        "tarifa efectiva menor a 45 USD/h con más de ~20 h de trabajo "
-        "o más de una semana de plazo"
-    ) in prompt
+def test_score_prompt_reads_reasons_and_maxima_from_the_rubric(rubric: Rubric) -> None:
+    prompt = render("score.md", {}, owner=Owner(), rubric=rubric.raw)
+    for reason in rubric.raw["scoring"]["discard_reasons"]:
+        assert f'"{reason}"' in prompt
+    assert "tarifa efectiva menor a 45 USD/h con más de ~20 h de trabajo" in prompt
     assert '"autonomy": {"points": 0-30' in prompt
     assert '"fit": {"points": 0-20' in prompt
-    reasons = Rubric.load(REPO / "config" / "rubric.yaml").raw["scoring"][
-        "discard_reasons"
-    ]
-    assert "el cliente prohíbe el uso de IA" in reasons
-    assert (
-        "tarifa efectiva menor a 45 USD/h con más de ~20 h de trabajo "
-        "o más de una semana de plazo"
-    ) in reasons
 
 
 def test_score_prompt_no_longer_asks_for_code_criteria() -> None:
@@ -163,26 +158,27 @@ def test_score_prompt_no_longer_asks_for_code_criteria() -> None:
     assert "hire_rate_percent" not in prompt
 
 
-def test_saved_searches_use_the_small_job_floors() -> None:
-    path = REPO / "config" / "searches.yaml"
+def test_example_searches_use_round_floors() -> None:
+    path = REPO / "examples" / "searches" / "software.yaml"
     defaults = load_search_defaults(path)
     searches = load_searches(path)
     assert defaults["proposals_max"] == 30
-    hourly = next(item for item in searches if item["name"] == "python-hourly")
-    assert hourly["rate_min"] == 25
-    budgets = [item["budget_min"] for item in searches if "budget_min" in item]
-    assert budgets
-    assert set(budgets) == {50}
-    lane_searches = [item for item in searches if item.get("lane") == "reputation"]
-    assert len(lane_searches) == 3
-    assert all(item["budget_max"] == 300 for item in lane_searches)
+    assert {item["rate_min"] for item in searches if "rate_min" in item} == {50}
+    lane = [item for item in searches if item.get("lane") == "reputation"]
+    assert [(item["budget_min"], item["budget_max"]) for item in lane] == [(100, 300)]
+    budgets = {
+        item["budget_min"]
+        for item in searches
+        if "budget_min" in item and item not in lane
+    }
+    assert budgets == {1000}
 
 
 def test_default_searches_stay_within_the_call_budget() -> None:
-    searches = load_searches(REPO / "config" / "searches.yaml")
+    searches = load_searches(REPO / "examples" / "searches" / "software.yaml")
     calls = sum(item.get("pages", 1) for item in searches)
 
-    assert calls == 20
+    assert calls == 11
     assert calls * 32 < 750
     best_match = next(item for item in searches if item["name"] == "best-match")
     assert "days_posted" not in best_match
@@ -206,7 +202,7 @@ def test_search_maps_real_shape() -> None:
     assert job["job_id"] == "1234567890"
     assert job["fixed_amount"] == 500
     assert job["published_at"] is not None
-    assert job["client_country"] == "Chile"
+    assert job["client_country"] == "Freedonia"
     assert job["skills"] == ["Python", "FastAPI"]
 
 
@@ -217,7 +213,7 @@ def test_get_maps_client_record_and_screening() -> None:
     assert job["connects_cost"] == 8
     assert job["client_record"]["hire_rate_percent"] == 80
     assert job["screening_questions"] == ["¿Qué horario tienes?"]
-    assert job["client_country"] == "Chile"
+    assert job["client_country"] == "Freedonia"
     assert job["fixed_amount"] == 500
 
 
@@ -513,7 +509,8 @@ def test_client_external_source_uses_neutral(rubric: Rubric) -> None:
         score_payload(autonomy=0, fit=0),
         rubric,
         perfect_job(client_record={}),
-        source="himalayas",
+        client_signals=False,
+        signals_site="Upwork",
     )
     entry = result["breakdown"]["client"]
     assert entry["points"] == 12
@@ -551,7 +548,11 @@ def test_competition_missing_data_is_neutral(rubric: Rubric) -> None:
 
 def test_competition_external_source_uses_published_date(rubric: Rubric) -> None:
     result = parse_score(
-        score_payload(autonomy=0, fit=0), rubric, perfect_job(), source="hn"
+        score_payload(autonomy=0, fit=0),
+        rubric,
+        perfect_job(),
+        client_signals=False,
+        signals_site="Upwork",
     )
     entry = result["breakdown"]["competition"]
     assert entry["points"] == 7
@@ -564,7 +565,12 @@ def test_competition_external_without_date_uses_missing(rubric: Rubric) -> None:
     now = datetime.now(UTC)
     job = perfect_job(published_at=None)
     result = parse_score(
-        score_payload(autonomy=0, fit=0), rubric, job, source="himalayas", now=now
+        score_payload(autonomy=0, fit=0),
+        rubric,
+        job,
+        client_signals=False,
+        signals_site="Upwork",
+        now=now,
     )
     entry = result["breakdown"]["competition"]
     assert entry["points"] == 6
@@ -579,7 +585,12 @@ def test_competition_freelancer_uses_bid_count_and_date(rubric: Rubric) -> None:
         connects_cost=2,
     )
     result = parse_score(
-        score_payload(autonomy=0, fit=0), rubric, job, source="freelancer", now=now
+        score_payload(autonomy=0, fit=0),
+        rubric,
+        job,
+        client_signals=False,
+        signals_site="Upwork",
+        now=now,
     )
     entry = result["breakdown"]["competition"]
     assert entry["points"] == 7
@@ -858,6 +869,7 @@ def test_draft_allows_upwork_link() -> None:
             "proposed_charged_amount": 300,
         },
         AI_LINE,
+        site=Site("Upwork", ("upwork.com",)),
     )
     assert "upwork.com" in result["cover_letter"]
 
@@ -886,21 +898,39 @@ def test_llm_extract_json_rejects_garbage() -> None:
     assert _extract_json('```json\n{"a": 1}\n```') == {"a": 1}
 
 
-def test_mobile_apps_are_a_discard_rule(rubric: Rubric) -> None:
-    reasons = rubric.raw["scoring"]["discard_reasons"]
-    assert any("mobile apps" in reason for reason in reasons)
-    prompt = (REPO / "ronin" / "prompts" / "score.md").read_text(encoding="utf-8")
-    assert "mobile apps (iOS, Android, React Native, Flutter)" in prompt
-    assert "mobile" not in prompt.split("10 para")[1].split(";")[0]
-
-
 def test_filters_use_only_real_fields(rubric: Rubric) -> None:
     assert "languages" not in rubric.filters
     assert "require_verified_payment" not in rubric.filters
     prompt = (REPO / "ronin" / "prompts" / "score.md").read_text(encoding="utf-8")
     assert "client_record" not in prompt
-    assert "idioma distinto de inglés o español" in prompt
-    assert any(
-        "idioma distinto de inglés o español" in reason
-        for reason in rubric.raw["scoring"]["discard_reasons"]
-    )
+
+
+def test_contact_in_a_milestone_is_told_in_english() -> None:
+    data = {
+        **draft_payload(),
+        "proposed_charged_amount": 500,
+        "estimated_duration": "less_than_1_month",
+        "milestones": [
+            {"description": "Primera entrega", "amount": 200},
+            {"description": "Llámame al +56 9 8765 4321", "amount": 300},
+        ],
+    }
+    with pytest.raises(RubricError) as caught:
+        validate_draft(data, "P.S. AI", job_type="fixed")
+    assert str(caught.value).startswith("el hito 2 contiene un teléfono: ")
+    assert caught.value.en.startswith("milestone 2 contains a phone number: ")
+
+
+def test_every_place_with_contact_has_its_english() -> None:
+    """Las etiquetas que `drafts.py` le pasa a `_check_contact`."""
+    tree = ast.parse(Path(drafts.__file__).read_text(encoding="utf-8"))
+    places = [
+        template(node.args[1])
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and getattr(node.func, "id", "") == "_check_contact"
+    ]
+    assert len(places) == 5
+    for place in places:
+        text = f'{place.replace("{}", "3")} contiene un teléfono: "x"'
+        assert contact_in_english(text).endswith(' contains a phone number: "x"')

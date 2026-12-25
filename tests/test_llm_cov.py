@@ -6,7 +6,14 @@ import subprocess
 import httpx
 import pytest
 
-from ronin.config import FallbackProvider, Settings
+from ronin.config import (
+    FallbackProvider,
+    LlmPlan,
+    LlmProvider,
+    LlmStep,
+    LlmTarget,
+    Settings,
+)
 from ronin.llm import LlmClient, LlmError, _extract_json
 
 
@@ -48,7 +55,8 @@ def test_extract_json_fence_without_language_and_invalid_object() -> None:
 
 def test_env_includes_oauth_token_when_configured(tmp_path) -> None:
     client = LlmClient(_settings(tmp_path, token="tok-123"))
-    assert client._env()["CLAUDE_CODE_OAUTH_TOKEN"] == "tok-123"
+    claude = client._provider(client.settings.llm_plan().main)
+    assert claude._env()["CLAUDE_CODE_OAUTH_TOKEN"] == "tok-123"
 
 
 def test_call_once_os_error_is_wrapped(tmp_path, monkeypatch) -> None:
@@ -196,6 +204,11 @@ def test_source_without_matching_provider_raises(tmp_path, monkeypatch) -> None:
 
 
 def test_complete_fallback_without_source_is_refused(tmp_path) -> None:
-    client = LlmClient(_settings(tmp_path))
+    other = LlmProvider(name="hive", type="openai", sources=("hn",))
+    step = LlmStep((LlmTarget(other, "m"),), "high")
+    settings = _settings(tmp_path)
+    settings.llm = LlmPlan(
+        main=LlmProvider(name="claude", type="claude_cli"), steps={}, default=step
+    )
     with pytest.raises(LlmError, match="sin fuente del lead"):
-        client._complete_fallback("p", {}, step="answer", source=None, lead_id=None)
+        LlmClient(settings).complete("p", {})

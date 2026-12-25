@@ -8,9 +8,9 @@ from ronin.config import Rubric
 from ronin.rubric import (
     DraftContactError,
     RubricError,
+    Site,
     _is_phone_match,
     _looks_like_date,
-    _offending_domain,
     _short_fragment,
     find_contact,
     fixed_rate_reason,
@@ -21,6 +21,7 @@ from ronin.rubric import (
     validate_draft,
     validate_email_draft,
 )
+from ronin.rules.links import NO_SITE, _offending_domain_matches
 from tests.conftest import REPO, job_raw, score_payload
 
 
@@ -117,18 +118,19 @@ def test_parse_score_accepts_scalar_and_list_criteria(rubric: Rubric) -> None:
 
 
 def test_parse_score_accepts_scalar_and_list_bonus(rubric: Rubric) -> None:
-    data = score_payload(recurring=0, spanish=0)
-    data["bonus"] = {"recurring": 5, "spanish_speaking": 0}
+    data = score_payload(recurring=0)
+    rubric.raw["scoring"]["bonus"]["own_sector"] = {"points": 5, "when": "rubro"}
+    data["bonus"] = {"recurring": 5, "own_sector": 0}
     result = parse_score(data, rubric)
     assert result["bonus"]["recurring"]["points"] == 5
-    assert result["bonus"]["spanish_speaking"]["points"] == 0
+    assert result["bonus"]["own_sector"]["points"] == 0
 
     data["bonus"] = [
-        {"key": "spanish_speaking", "points": 4, "reason": "español"},
+        {"key": "own_sector", "points": 4, "reason": "mismo rubro"},
         {"points": 99},
     ]
     result = parse_score(data, rubric)
-    assert result["bonus"]["spanish_speaking"]["points"] == 4
+    assert result["bonus"]["own_sector"]["points"] == 4
     assert result["bonus"]["recurring"]["points"] == 0
 
 
@@ -180,11 +182,21 @@ def test_parse_score_empty_reason_and_notes(rubric: Rubric) -> None:
     assert result["autonomy_notes"] == ""
 
 
+def _offending_domain(text: str, site: Site = NO_SITE) -> str | None:
+    match = next(_offending_domain_matches(text, site=site), None)
+    return match.group(0) if match else None
+
+
 def test_offending_domain_ignores_allowed_tlds_and_unknown_tlds() -> None:
     assert _offending_domain("archivo script.py listo") is None
     assert _offending_domain("dominio example.zzz raro") is None
     assert _offending_domain("mira example.com") == "example.com"
-    assert _offending_domain("agenda https://upwork.com/jobs/1") is None
+    assert (
+        _offending_domain(
+            "agenda https://upwork.com/jobs/1", site=Site("Upwork", ("upwork.com",))
+        )
+        is None
+    )
 
 
 def test_looks_like_date_table() -> None:

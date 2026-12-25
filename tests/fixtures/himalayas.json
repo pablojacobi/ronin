@@ -1,28 +1,28 @@
 {
   "jobs": [
     {
-      "title": "Software Developer - REMOTE",
+      "title": "Library Catalogue Developer - REMOTE",
       "employmentType": "Contractor",
-      "minSalary": 65,
-      "maxSalary": 120,
+      "minSalary": 55,
+      "maxSalary": 95,
       "salaryPeriod": "hourly",
       "currency": "USD",
-      "description": "<p>Our client is seeking skilled Software Developers to contribute to an innovative artificial intelligence research project focused on training, evaluating, and improving next-generation AI systems.</p><p>In this role, you will apply your coding expertise, analytical capabilities, and practical software development experience to help improve how AI models learn, reason, and perform across real-world professional and technical workflows.</p>",
-      "pubDate": 1797249833,
-      "applicationLink": "https://himalayas.app/companies/elitebrain/jobs/software-developer-remote?utm_source=api",
-      "guid": "https://himalayas.app/companies/elitebrain/jobs/software-developer-remote"
+      "description": "<p>Example Library lends books by post and needs someone to tidy its catalogue service.</p><p>You will merge duplicate records, write the import tests and document how a new branch is added.</p>",
+      "pubDate": 1797206400,
+      "applicationLink": "https://himalayas.app/companies/example-library/jobs/catalogue-developer-remote?utm_source=api",
+      "guid": "https://himalayas.app/companies/example-library/jobs/catalogue-developer-remote"
     },
     {
-      "title": "Software Engineer - Platform Team  - C++ on Linux - Fully remote",
+      "title": "Firmware Engineer - Greenhouse Sensors  - C on Linux - Fully remote",
       "employmentType": "Contractor",
-      "minSalary": 50000,
-      "maxSalary": 75000,
+      "minSalary": 42000,
+      "maxSalary": 58000,
       "salaryPeriod": "annual",
       "currency": "EUR",
-      "description": "<p>You will work with the Platform team who work closest to the hardware and programming chips.</p><h3>What You\u2019ll Do</h3><p>As a <strong>Software Engineer</strong> your core responsibility is to deliver new cutting edge product features. A major part of this is writing and owning design/implementation of the code that drives our products. However, the role of a Software Engineer is much bigger than \u2018simply\u2019 writing code. Software engineers work on the whole development process, including:</p>",
-      "pubDate": 1797359860,
-      "applicationLink": "https://himalayas.app/companies/arista-networks/jobs/software-engineer-platform-team-c-on-linux-fully-remote?utm_source=api",
-      "guid": "https://himalayas.app/companies/arista-networks/jobs/software-engineer-platform-team-c-on-linux-fully-remote"
+      "description": "<p>Example Greenhouses builds the sensors that open the windows when the tomatoes get too warm.</p><h3>What You\u2019ll Do</h3><p>As the <strong>second engineer</strong> you will keep the sensor firmware \u2018boring\u2019: small releases, a test bench and a clear changelog.</p>",
+      "pubDate": 1797292800,
+      "applicationLink": "https://himalayas.app/companies/example-greenhouses/jobs/firmware-engineer-sensors?utm_source=api",
+      "guid": "https://himalayas.app/companies/example-greenhouses/jobs/firmware-engineer-sensors"
     }
   ]
 }

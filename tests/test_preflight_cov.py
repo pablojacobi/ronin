@@ -135,14 +135,12 @@ def test_run_check_success_prints_step_lines(tmp_path, monkeypatch, capsys) -> N
     monkeypatch.setattr(preflight, "_check_binary", lambda binary: [])
     (config / "ronin.yaml").write_text("mode: live\n", encoding="utf-8")
     (config / "profile.md").write_text("Perfil real", encoding="utf-8")
-    for name in (
-        "telegram.env",
-        "claude.env",
-        "data.key",
-        "rubric.yaml",
-        "searches.yaml",
+    for name, text in (
+        ("telegram.env", "TELEGRAM_BOT_TOKEN=x\nTELEGRAM_CHAT_ID=1\n"),
+        ("claude.env", "x"),
+        ("data.key", "A" * 43 + "="),
     ):
-        (config / name).write_text("x", encoding="utf-8")
+        (config / name).write_text(text, encoding="utf-8")
     for name in ("rubric.yaml", "searches.yaml"):
         shutil.copyfile(
             Path(__file__).resolve().parents[1] / "config" / name, config / name

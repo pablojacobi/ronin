@@ -19,4 +19,6 @@ services:
     volumes:
       - ${RONIN_CONFIG_DIR:-${HOME}/.config/ronin}:/config:ro
       - ${RONIN_DATA_DIR:-${HOME}/.local/share/ronin}:/data
-      - ${CLAUDE_BINARY:?set CLAUDE_BINARY in .env}:/claude/claude:ro
+      # The Claude Code program, set in .env. Without it an empty file is mounted, and
+      # `ronin check` and `ronin run` tell you if something needs it.
+      - ${CLAUDE_BINARY:-/dev/null}:/claude/claude:ro

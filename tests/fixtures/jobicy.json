@@ -1,36 +1,36 @@
 {
   "jobs": [
     {
-      "id": 162115,
-      "url": "https://jobicy.com/jobs/162115-project-sceptrum-multilingual-ai-coding-evaluation-specialist-dutch",
-      "jobTitle": "Project Sceptrum - Multilingual AI Coding Evaluation Specialist - Dutch",
+      "id": 900101,
+      "url": "https://jobicy.com/jobs/900101-recipe-translator-tooling-developer",
+      "jobTitle": "Recipe Translator - Tooling Developer",
       "jobType": [
         "Contract"
       ],
       "jobTypeSlugs": [
         "contract"
       ],
-      "jobDescription": "<p>Join a short, paid project that tests whether AI coding agents work as well on instructions written in the target language as they do in English. Your language skills and technical background decide where you fit. </p>\n<p><strong>About the project </strong></p>",
-      "pubDate": "2026-12-15T03:23:41+00:00",
-      "salaryMin": 80,
-      "salaryMax": 92,
+      "jobDescription": "<p>Six weeks of paid work on the scripts that turn our Danish recipes into English ones. </p>\n<p><strong>About the project </strong></p>",
+      "pubDate": "2026-12-14T08:00:00+00:00",
+      "salaryMin": 70,
+      "salaryMax": 85,
       "salaryCurrency": "USD",
       "salaryPeriod": "hourly"
     },
     {
-      "id": 169229,
-      "url": "https://jobicy.com/jobs/169229-fuse-ai-engineer-people-operations",
-      "jobTitle": "Fuse - AI Engineer, People Operations",
+      "id": 900102,
+      "url": "https://jobicy.com/jobs/900102-ferry-timetable-engineer",
+      "jobTitle": "Example Ferries - Timetable Engineer",
       "jobType": [
         "Contract"
       ],
       "jobTypeSlugs": [
         "contract"
       ],
-      "jobDescription": "<h3><strong>About </strong><a href=\"https://www.fusefinance.com/about-us\" rel=\"nofollow ugc noopener\" target=\"_blank\"><strong>Fuse</strong></a></h3>\n<p>We are building the AI-native Loan Origination System (LOS), made for automation. Backed by top-tier Series A investors, with over $25M raised and headquartered in New York City, we partner with US finance companies, credit unions, and banks to transform their lending operations.</p>\n<p>Our remote-first team spans the Americas, with hubs in Colombia and Argentina. We are united by one mission: to redefine the lending experience through intelligent automation and an exceptional borrower journey.</p>",
-      "pubDate": "2026-12-15T13:44:34+00:00",
-      "salaryMin": 50000,
-      "salaryMax": 60000,
+      "jobDescription": "<h3><strong>About </strong><a href=\"https://ferries.example/about\" rel=\"nofollow ugc noopener\" target=\"_blank\"><strong>Example Ferries</strong></a></h3>\n<p>We run four small boats between islands and publish their timetable as open data.</p>\n<p>The team is five people. You would own the program that rebuilds the timetable when the weather changes.</p>",
+      "pubDate": "2026-12-14T16:30:00+00:00",
+      "salaryMin": 48000,
+      "salaryMax": 54000,
       "salaryCurrency": "USD",
       "salaryPeriod": "yearly"
     }

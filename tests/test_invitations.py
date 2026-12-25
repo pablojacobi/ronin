@@ -4,14 +4,14 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from ronin.portals.upwork.ratelimit import LocalRateLimit, RateLimiter
 from ronin.service import (
     _JOB_CLOSED_REASON,
     _PROPOSAL_GUARD_CAP,
     _PROPOSAL_GUARD_LIMIT,
     SearchStats,
 )
-from ronin.upwork.ratelimit import LocalRateLimit, RateLimiter
-from tests.conftest import build_env, job_raw, score_payload
+from tests.conftest import build_env, job_raw, score_payload, use_upwork
 
 
 def _invitation(job_id: str, uid: str | None) -> dict:
@@ -56,7 +56,7 @@ class _FlakyInviteNotifier:
 
 
 async def test_sync_pages_until_cursor_stops(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     pages = {
         None: (
             [_invitation("111", "inv-1")],
@@ -97,7 +97,7 @@ async def test_sync_pages_until_cursor_stops(tmp_path) -> None:
 
 
 async def test_sync_stops_when_cursor_does_not_change(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     env.mcp.responses[("list_freelancer_proposals", "invitations")] = {
         "invitations": [_invitation("111", "inv-1")],
         "pageInfo": {"hasNextPage": True, "endCursor": "same"},
@@ -113,11 +113,11 @@ async def test_sync_stops_when_cursor_does_not_change(tmp_path) -> None:
 
 
 async def test_invitation_makes_card_and_never_sends(tmp_path) -> None:
-    env = build_env(tmp_path, mode="live")
+    env = use_upwork(build_env(tmp_path, mode="live"))
     env.settings.auto_send = True
     env.settings.prepare_priority = True
     env.llm.score_data = score_payload(
-        autonomy=1, fit=1, rate=1, client=1, competition=1, recurring=0, spanish=0
+        autonomy=1, fit=1, rate=1, client=1, competition=1, recurring=0
     )
     _feed(env, [_invitation("111", "inv-9")])
     env.mcp.responses[("find_jobs", "get")] = _get_job({"111": job_raw(id="111")})
@@ -142,9 +142,9 @@ async def test_invitation_makes_card_and_never_sends(tmp_path) -> None:
 
 
 async def test_invited_lead_with_low_score_is_not_discarded(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     env.llm.score_data = score_payload(
-        autonomy=0, fit=0, rate=0, client=0, competition=0, recurring=0, spanish=0
+        autonomy=0, fit=0, rate=0, client=0, competition=0, recurring=0
     )
     _feed(env, [_invitation("111", "inv-low")])
     env.mcp.responses[("find_jobs", "get")] = _get_job({"111": job_raw(id="111")})
@@ -162,7 +162,7 @@ async def test_invited_lead_with_low_score_is_not_discarded(tmp_path) -> None:
 
 
 async def test_invitation_without_uid_still_marks_invited(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     _feed(env, [_invitation("111", None)])
     env.mcp.responses[("find_jobs", "get")] = _get_job({"111": job_raw(id="111")})
 
@@ -175,7 +175,7 @@ async def test_invitation_without_uid_still_marks_invited(tmp_path) -> None:
 
 
 async def test_known_job_is_upgraded_not_duplicated(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     existing = await env.service.ingest_job(job_raw(id="111"), source="upwork")
     cards = _invite_cards(env)
     _feed(env, [_invitation("111", "inv-1")])
@@ -194,7 +194,7 @@ async def test_known_job_is_upgraded_not_duplicated(tmp_path) -> None:
 
 
 async def test_discarded_by_filter_is_upgraded_and_rescored(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     lead = await env.service.ingest_job(job_raw(id="111"), source="upwork")
     lead.status = "discarded"
     lead.decision = "discard"
@@ -218,7 +218,7 @@ async def test_discarded_by_filter_is_upgraded_and_rescored(tmp_path) -> None:
 
 
 async def test_discarded_by_score_is_upgraded_without_rescoring(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     lead = await env.service.ingest_job(job_raw(id="111"), source="upwork")
     lead.status = "discarded"
     lead.decision = "discard"
@@ -240,7 +240,7 @@ async def test_discarded_by_score_is_upgraded_without_rescoring(tmp_path) -> Non
 
 
 async def test_upgrade_send_failure_keeps_tick_and_retries_card(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     first = await env.service.ingest_job(job_raw(id="111"), source="upwork")
     second = await env.service.ingest_job(job_raw(id="222"), source="upwork")
     for lead in (first, second):
@@ -282,7 +282,7 @@ async def test_upgrade_send_failure_keeps_tick_and_retries_card(tmp_path) -> Non
 
 
 async def test_preview_ready_is_expired_and_carded(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     lead = await env.service.ingest_job(job_raw(id="111"), source="upwork")
     prepared = await env.service.prepare(lead.id, 42)
     assert prepared.status == "preview_ready"
@@ -301,7 +301,7 @@ async def test_preview_ready_is_expired_and_carded(tmp_path) -> None:
 
 @pytest.mark.parametrize("status", ["sending", "sent", "send_unknown", "failed"])
 async def test_active_statuses_are_only_marked(tmp_path, status) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     lead = await env.service.ingest_job(job_raw(id="111"), source="upwork")
     lead.status = status
     env.db.update_lead(lead)
@@ -320,7 +320,7 @@ async def test_active_statuses_are_only_marked(tmp_path, status) -> None:
 
 
 async def test_owner_discard_during_get_job_is_not_overwritten(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     lead = await env.service.ingest_job(job_raw(id="111"), source="upwork")
     cards = _invite_cards(env)
 
@@ -344,7 +344,7 @@ async def test_owner_discard_during_get_job_is_not_overwritten(tmp_path) -> None
 
 
 async def test_clearable_discard_during_get_job_is_upgraded(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     lead = await env.service.ingest_job(job_raw(id="111"), source="upwork")
     lead.status = "discarded"
     lead.decision = "discard"
@@ -376,7 +376,7 @@ async def test_clearable_discard_during_get_job_is_upgraded(tmp_path) -> None:
 async def test_status_change_during_scoring_is_not_overwritten(
     tmp_path, monkeypatch
 ) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     lead = await env.service.ingest_job(job_raw(id="111"), source="upwork")
     lead.status = "discarded"
     lead.decision = "discard"
@@ -413,7 +413,7 @@ async def test_status_change_during_scoring_is_not_overwritten(
 
 
 async def test_job_closed_during_scoring_is_not_carded(tmp_path, monkeypatch) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     lead = await env.service.ingest_job(job_raw(id="111"), source="upwork")
     lead.status = "discarded"
     lead.decision = "discard"
@@ -452,7 +452,7 @@ async def test_job_closed_during_scoring_is_not_carded(tmp_path, monkeypatch) ->
 async def test_invited_during_scoring_gets_no_second_card(
     tmp_path, monkeypatch
 ) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     lead = await env.service.ingest_job(job_raw(id="111"), source="upwork")
     lead.status = "discarded"
     lead.decision = "discard"
@@ -490,7 +490,7 @@ async def test_invited_during_scoring_gets_no_second_card(
 
 
 async def test_sent_during_get_job_keeps_sent(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     lead = await env.service.ingest_job(job_raw(id="111"), source="upwork")
 
     def get_job(args):
@@ -511,14 +511,17 @@ async def test_sent_during_get_job_keeps_sent(tmp_path) -> None:
 
 
 async def test_search_skips_an_invited_lead(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     _feed(env, [_invitation("111", "inv-1")])
     env.mcp.responses[("find_jobs", "get")] = _get_job({"111": job_raw(id="111")})
     await env.service.sync_invitations()
 
     row = job_raw(id="111")
     leads = await env.service._ingest_rows(
-        [row], payment_verified=False, paced=False, stats=SearchStats()
+        [row],
+        portal=env.service._portal("upwork"),
+        payment_verified=False,
+        stats=SearchStats(),
     )
 
     assert leads == []
@@ -528,7 +531,7 @@ async def test_search_skips_an_invited_lead(tmp_path) -> None:
 async def test_invited_lead_refuses_prepare_confirm_and_stays_carded(
     tmp_path,
 ) -> None:
-    env = build_env(tmp_path, mode="live")
+    env = use_upwork(build_env(tmp_path, mode="live"))
     env.settings.auto_send = True
     env.settings.prepare_priority = True
     _feed(env, [_invitation("111", "inv-1")])
@@ -548,7 +551,7 @@ async def test_invited_lead_refuses_prepare_confirm_and_stays_carded(
 
 
 async def test_per_tick_cap_defers_the_rest(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     env.settings.invitations_max_new_per_tick = 2
     items = [_invitation(str(100 + index), f"inv-{index}") for index in range(3)]
     _feed(env, items)
@@ -565,7 +568,7 @@ async def test_per_tick_cap_defers_the_rest(tmp_path) -> None:
 
 
 async def test_mandatory_checks_find_an_invitation_on_a_later_page(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     lead = await env.service.ingest_job(job_raw(id="111"), source="upwork")
 
     def invitations(args):
@@ -596,7 +599,7 @@ async def test_mandatory_checks_find_an_invitation_on_a_later_page(tmp_path) -> 
 
 
 async def test_mandatory_checks_find_a_nested_proposal(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     lead = await env.service.ingest_job(job_raw(id="111"), source="upwork")
 
     env.mcp.responses[("list_freelancer_proposals", "invitations")] = {
@@ -662,7 +665,7 @@ def _proposal_list_calls(env) -> list[dict]:
 
 
 async def test_mandatory_checks_follow_the_cursor_to_the_second_page(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     lead = await env.service.ingest_job(job_raw(id="111"), source="upwork")
 
     env.mcp.responses[("list_freelancer_proposals", "invitations")] = {
@@ -694,7 +697,7 @@ async def test_mandatory_checks_follow_the_cursor_to_the_second_page(tmp_path) -
 
 
 async def test_mandatory_checks_stop_at_the_page_cap(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     lead = await env.service.ingest_job(job_raw(id="111"), source="upwork")
 
     env.mcp.responses[("list_freelancer_proposals", "invitations")] = {
@@ -725,7 +728,7 @@ async def test_mandatory_checks_stop_at_the_page_cap(tmp_path) -> None:
 
 
 async def test_mandatory_checks_wait_when_paced(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     lead = await env.service.ingest_job(job_raw(id="111"), source="upwork")
     now = [0.0]
     slept: list[float] = []
@@ -746,7 +749,7 @@ async def test_mandatory_checks_wait_when_paced(tmp_path) -> None:
 
 
 async def test_mandatory_checks_raise_local_limit_when_unpaced(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     lead = await env.service.ingest_job(job_raw(id="111"), source="upwork")
     limiter = RateLimiter(clock=lambda: 0.0)
     for _ in range(20):
@@ -773,7 +776,7 @@ def _full_minute_read_window(env) -> tuple[list[float], list[float]]:
 
 
 async def test_automatic_prepare_paces_the_guard(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     lead = await env.service.ingest_job(job_raw(id="111"), source="upwork")
     now, slept = _full_minute_read_window(env)
 
@@ -788,7 +791,7 @@ async def test_automatic_prepare_paces_the_guard(tmp_path) -> None:
 
 
 async def test_manual_prepare_notifies_instead_of_sleeping(tmp_path) -> None:
-    env = build_env(tmp_path)
+    env = use_upwork(build_env(tmp_path))
     lead = await env.service.ingest_job(job_raw(id="111"), source="upwork")
     now, slept = _full_minute_read_window(env)
 

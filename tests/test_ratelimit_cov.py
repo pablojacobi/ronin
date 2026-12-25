@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from ronin.upwork.ratelimit import MAX_WAIT_SECONDS, LocalRateLimit, RateLimiter
+from ronin.portals.upwork.ratelimit import MAX_WAIT_SECONDS, LocalRateLimit, RateLimiter
 
 
 def test_record_counts_toward_window() -> None:

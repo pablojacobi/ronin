@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import logging
+import threading
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -10,18 +12,23 @@ import pytest
 
 from ronin.llm import LlmError
 from ronin.models import Lead
+from ronin.portals.upwork.client import LocalRateLimit, UpworkAuthError, UpworkError
+from ronin.portals.upwork.oauth import McpToolError
+from ronin.portals.upwork.ratelimit import RateLimiter
+from ronin.portals.upwork.searches import search_pages
 from ronin.rubric import REPUTATION_LANE
+from ronin.rules.letter_language import DEFAULT_AI_LINE_ES
 from ronin.service import LimitRefused, SearchStats, ServiceError, search_worth_telling
 from ronin.telegram_bot import _is_owner
-from ronin.upwork.client import LocalRateLimit, UpworkError
-from ronin.upwork.oauth import McpToolError
-from ronin.upwork.ratelimit import RateLimiter
 from tests.conftest import (
     draft_payload,
+    job_detail,
     job_raw,
     make_sent,
     nested_task_group,
+    save_session,
     score_payload,
+    use_upwork,
 )
 
 
@@ -59,7 +66,7 @@ def proposal_preview(
 
 
 async def _ingest(env, **overrides) -> Lead:
-    return await env.service.ingest_job(job_raw(**overrides))
+    return await env.service.ingest_job(job_raw(**overrides), source="upwork")
 
 
 class FlakyNotifier:
@@ -130,7 +137,7 @@ async def test_contact_email_stored_lowercase(env) -> None:
 async def test_prompt_job_is_json_safe_with_datetime(env) -> None:
     published = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
     raw = job_raw(created_date=published, published_date=published)
-    lead = await env.service.ingest_job(raw)
+    lead = await env.service.ingest_job(raw, source="upwork")
     assert lead.status == "carded"
     for jobs in (env.llm.score_jobs, env.llm.draft_jobs):
         assert jobs
@@ -141,7 +148,7 @@ async def test_card_contains_ai_line_and_reasons(env) -> None:
     lead = await _ingest(env)
     assert lead.status == "carded"
     assert lead.cover_letter is not None
-    assert lead.cover_letter.count(env.settings.ai_line.strip()) == 1
+    assert lead.cover_letter.count(DEFAULT_AI_LINE_ES) == 1
     card = env.notifier.messages[0]
     assert "Puntaje" in card
     assert "async y testeable" in card
@@ -590,11 +597,13 @@ async def test_payment_terms_error_retried_then_auto_sends(env) -> None:
     assert lead.status == "sent"
     assert env.mcp.count("manage_proposals") == 4
     assert env.mcp.count("confirm_preview") == 1
-    assert env.mcp.count("find_jobs") == 0
+    assert env.mcp.count("find_jobs") == 1
     assert delays == [2.0, 4.0, 8.0]
 
 
-async def test_payment_terms_exhausted_get_job_permission_discards(env, caplog) -> None:
+async def test_auto_fresh_get_job_permission_discards_before_preview(
+    env, caplog
+) -> None:
     delays = _capture_sleep(env)
     env.settings.mode = "live"
     env.settings.auto_send = True
@@ -612,8 +621,39 @@ async def test_payment_terms_exhausted_get_job_permission_discards(env, caplog) 
     assert lead.status == "discarded"
     assert stored is not None and stored.status == "discarded"
     assert stored.discard_reason == "cerrado o privado por el cliente"
-    assert env.mcp.count("manage_proposals") == 4
+    assert env.mcp.count("manage_proposals") == 0
     assert env.mcp.count("find_jobs") == 1
+    assert env.mcp.count("confirm_preview") == 0
+    assert env.notifier.messages == []
+    assert delays == []
+
+
+async def test_payment_terms_exhausted_get_job_permission_discards(env, caplog) -> None:
+    delays = _capture_sleep(env)
+    env.settings.mode = "live"
+    env.settings.auto_send = True
+    env.mcp.responses[("manage_proposals", "create")] = nested_task_group(
+        McpToolError(_PAYMENT_TERMS_ERROR)
+    )
+    reads = {"n": 0}
+
+    def get(_arguments: dict) -> dict:
+        reads["n"] += 1
+        if reads["n"] == 1:
+            return job_detail()
+        raise nested_task_group(McpToolError(_PERMISSION_CLOSED))
+
+    env.mcp.responses[("find_jobs", "get")] = get
+
+    with caplog.at_level(logging.INFO):
+        lead = await _ingest(env)
+
+    stored = env.db.get_lead(lead.id)
+    assert lead.status == "discarded"
+    assert stored is not None and stored.status == "discarded"
+    assert stored.discard_reason == "cerrado o privado por el cliente"
+    assert env.mcp.count("manage_proposals") == 4
+    assert env.mcp.count("find_jobs") == 2
     assert env.mcp.count("confirm_preview") == 0
     assert env.notifier.messages == []
     assert delays == [2.0, 4.0, 8.0]
@@ -702,7 +742,10 @@ async def test_external_without_email_stays_on_the_card(env, source: str) -> Non
     )
 
 
-@pytest.mark.parametrize("source", ["himalayas", "jobicy", "workingnomads"])
+@pytest.mark.parametrize(
+    "source",
+    ["himalayas", "jobicy", "workingnomads", "contractsfinder"],
+)
 async def test_card_only_source_without_email_skips_the_notice(
     env, source: str
 ) -> None:
@@ -729,6 +772,11 @@ async def test_card_only_source_without_email_skips_the_notice(
         ("himalayas", "Fuente: Himalayas (himalayas.app)"),
         ("jobicy", "Fuente: Jobicy (jobicy.com)"),
         ("workingnomads", "Fuente: Working Nomads (workingnomads.com)"),
+        (
+            "contractsfinder",
+            "Fuente: Contracts Finder (contractsfinder.service.gov.uk)",
+        ),
+        ("contractsfinder", "con licencia Open Government Licence v3.0"),
     ],
 )
 async def test_priority_card_only_sources_show_letter_and_link(
@@ -750,6 +798,18 @@ async def test_priority_card_only_sources_show_letter_and_link(
     assert "Borrador:" in card
     assert lead.cover_letter
     assert env.mcp.count("confirm_preview") == 0
+
+
+async def test_the_required_attribution_follows_the_language(env) -> None:
+    env.settings.ui_language = "en"
+    await env.service.ingest_job(
+        job_raw(id="jobicy-1", url="https://jobicy.test/jobs/1"),
+        source="jobicy",
+        apply_filters=False,
+    )
+    card = env.notifier.messages[-1]
+    assert "Source: Jobicy (jobicy.com)" in card
+    assert "Fuente" not in card
 
 
 async def test_llm_score_error_marks_error(env) -> None:
@@ -882,9 +942,10 @@ async def test_confirm_wrapped_network_error_stays_unknown(env) -> None:
         row for row in env.db.audit_rows() if row["tool"] == "confirm_preview"
     ]
     assert confirm_audit[-1]["outcome"] == "network_error"
-    assert (
-        env.notifier.messages[-1]
-        == "No sé si Upwork alcanzó a enviar la propuesta. No reintento."
+    assert env.notifier.messages[-1] == (
+        "No sé si Upwork alcanzó a enviar la propuesta. No reintento. "
+        "Míralo en Upwork y dímelo: "
+        f"`/resultado {result.id} enviado` o `/resultado {result.id} no_enviado`."
     )
 
 
@@ -980,6 +1041,34 @@ async def test_existing_invitation_blocks_prepare(env) -> None:
     assert env.mcp.count("manage_proposals") == 0
 
 
+@pytest.mark.parametrize("kind", ["proposal", "invitation"])
+@pytest.mark.parametrize(
+    ("ours", "listed", "refused"),
+    [
+        ("~021234", "1234", True),
+        ("1234", "~021234", True),
+        ("~021234", "~021234", True),
+        ("~021234", "12345", False),
+        ("1234", "~0212345", False),
+        ("1234", None, False),
+    ],
+)
+async def test_send_is_refused_with_either_form_of_the_job_id(
+    env, kind, ours, listed, refused
+) -> None:
+    lead = await _ingest(env, id=ours)
+    item = {"status": "Accepted", "job_id": listed}
+    if kind == "proposal":
+        env.mcp.responses[("list_freelancer_proposals", "list")] = {"proposals": [item]}
+    else:
+        env.mcp.responses[("list_freelancer_proposals", "invitations")] = {
+            "invitations": [item]
+        }
+    prepared = await env.service.prepare(lead.id, 42)
+    assert prepared.status == ("discarded" if refused else "preview_ready")
+    assert env.db.get_lead(lead.id).job_id == ours
+
+
 async def test_restart_sending_becomes_unknown_and_resolves_sent(env) -> None:
     lead = await _ingest(env)
     prepared = await env.service.prepare(lead.id, 42)
@@ -993,14 +1082,14 @@ async def test_restart_sending_becomes_unknown_and_resolves_sent(env) -> None:
     assert "sí se envió" in env.notifier.messages[-1]
 
 
-async def test_restart_sending_resolves_not_sent(env) -> None:
+async def test_restart_sending_not_found_stays_unknown(env) -> None:
     lead = await _ingest(env)
     prepared = await env.service.prepare(lead.id, 42)
     prepared.status = "sending"
     env.db.update_lead(prepared)
     recovered = await env.service.recover_sending()
-    assert recovered[0].status == "failed"
-    assert "no se envió" in env.notifier.messages[-1]
+    assert recovered[0].status == "send_unknown"
+    assert "no prueba que no haya salido" in env.notifier.messages[-1]
 
 
 async def test_daily_cap_refuses(env) -> None:
@@ -1014,6 +1103,7 @@ async def test_daily_cap_refuses(env) -> None:
 
 
 async def test_daily_cap_uses_the_configured_timezone_day(env) -> None:
+    env.settings.timezone = "Etc/GMT+3"
     fixed = datetime(2026, 1, 2, 2, 0, tzinfo=UTC)
     env.service.clock = lambda: fixed
     for index in range(5):
@@ -1147,8 +1237,10 @@ async def test_audit_rows_written(env) -> None:
 
 
 async def test_auth_notified_once(env) -> None:
-    await env.service.notify_auth_once()
-    await env.service.notify_auth_once()
+    use_upwork(env)
+    save_session(env)
+    await env.service.notify_portal_problem(UpworkAuthError("sesión vencida"))
+    await env.service.notify_portal_problem(UpworkAuthError("sesión vencida"))
     assert sum("volver a iniciar sesión" in m for m in env.notifier.messages) == 1
 
 
@@ -1178,7 +1270,7 @@ async def test_pasted_approval_returns_final_text(env) -> None:
     assert env.mcp.count("manage_proposals") == 0
     await env.service.confirm(lead.id, 42)
     assert "Copia y pega este texto" in env.notifier.messages[-1]
-    assert env.settings.ai_line.strip() in env.notifier.messages[-1]
+    assert DEFAULT_AI_LINE_ES in env.notifier.messages[-1]
     assert env.mcp.count("confirm_preview") == 0
 
 
@@ -1250,6 +1342,7 @@ async def test_draft_contact_twice_marks_error(env) -> None:
 
 
 async def test_search_reprocesses_lead_stuck_in_new(env) -> None:
+    use_upwork(env)
     env.mcp.responses[("find_jobs", "search")] = {"jobs": [job_raw()]}
     stuck = Lead(id=None, source="upwork", job_id="1234567890")
     env.db.add_lead(stuck)
@@ -1262,8 +1355,9 @@ async def test_search_reprocesses_lead_stuck_in_new(env) -> None:
 
 
 async def test_search_skips_lead_already_discarded(env) -> None:
+    use_upwork(env)
     env.mcp.responses[("find_jobs", "search")] = {"jobs": [job_raw(connects_cost=99)]}
-    first = await env.service.ingest_job(job_raw(connects_cost=99))
+    first = await env.service.ingest_job(job_raw(connects_cost=99), source="upwork")
     assert first.status == "discarded"
 
     await env.service.search_query("python")
@@ -1273,9 +1367,10 @@ async def test_search_skips_lead_already_discarded(env) -> None:
 
 
 async def test_search_skips_lead_already_in_error(env) -> None:
+    use_upwork(env)
     env.mcp.responses[("find_jobs", "search")] = {"jobs": [job_raw()]}
     env.llm.score_error = LlmError("boom")
-    first = await env.service.ingest_job(job_raw())
+    first = await env.service.ingest_job(job_raw(), source="upwork")
     assert first.status == "error"
     env.llm.score_error = None
 
@@ -1285,20 +1380,25 @@ async def test_search_skips_lead_already_in_error(env) -> None:
     assert len(env.db.list_leads()) == 1
 
 
-async def test_llm_calls_go_through_to_thread(env, monkeypatch) -> None:
-    import ronin.service as service_module
+async def test_llm_calls_run_outside_the_event_loop_thread(env, monkeypatch) -> None:
+    seen: list[tuple[str, bool]] = []
+    loop_thread = threading.get_ident()
 
-    seen: list[str] = []
-    real = asyncio.to_thread
+    def spy(name: str):
+        real = getattr(env.llm, name)
 
-    async def fake_to_thread(func, *args, **kwargs):
-        seen.append(func.__name__)
-        return await real(func, *args, **kwargs)
+        @functools.wraps(real)
+        def call(*args, **kwargs):
+            seen.append((name, threading.get_ident() == loop_thread))
+            return real(*args, **kwargs)
 
-    monkeypatch.setattr(service_module.asyncio, "to_thread", fake_to_thread)
+        monkeypatch.setattr(env.llm, name, call)
+
+    spy("score")
+    spy("draft")
     lead = await _ingest(env)
     assert lead.status == "carded"
-    assert seen == ["score", "draft"]
+    assert seen == [("score", False), ("draft", False)]
 
 
 async def test_scheduled_run_paces_across_windows(env) -> None:
@@ -1345,7 +1445,9 @@ async def test_search_entry_overrides_defaults(env) -> None:
 
 
 async def test_payment_line_depends_on_search_filter(env) -> None:
-    searched = await env.service.ingest_job(job_raw(), payment_verified=True)
+    searched = await env.service.ingest_job(
+        job_raw(), source="upwork", payment_verified=True
+    )
     assert searched.meta["payment_verified"] is True
     stored = env.db.find_lead("upwork", searched.job_id)
     assert stored is not None
@@ -1401,7 +1503,7 @@ async def test_purge_leaves_no_job_plaintext(env) -> None:
             for token in forbidden:
                 assert token not in value, (key, token)
     meta = json.loads(row["meta_json"])
-    assert "job" not in meta
+    assert meta["job"] == {"job_type": "fixed"}
     assert meta["breakdown"]["autonomy"]["reason"] == "async y testeable"
 
 
@@ -1423,8 +1525,8 @@ async def test_a_repeated_engagement_does_not_reset_the_stop_loss_base(env) -> N
     env.mcp.responses[("list_freelancer_proposals", "list")] = {
         "proposals": [{"status": "Hired", "job_id": "engaged-repeat"}]
     }
-    assert await env.service.sync_upwork_outcomes() is True
-    assert await env.service.sync_upwork_outcomes() is False
+    assert await env.service.sync_outcomes() is True
+    assert await env.service.sync_outcomes() is False
 
 
 async def test_stop_loss_fires_when_the_only_engagement_is_old(env) -> None:
@@ -1439,6 +1541,23 @@ async def test_stop_loss_fires_when_the_only_engagement_is_old(env) -> None:
         make_sent(env.db, f"after-engagement-{index}", connects=1)
     await env.service.maintenance()
     assert env.db.get_kv("paused") == "1"
+
+
+@pytest.mark.parametrize(
+    ("language", "text"),
+    [
+        ("es", "Stop-loss: 3 propuestas sin respuesta"),
+        ("en", "Stop-loss: 3 proposals with no reply"),
+    ],
+)
+async def test_stop_loss_says_the_configured_number(env, language, text) -> None:
+    env.settings.ui_language = language
+    env.service.rubric.raw["limits"]["stop_loss_proposals"] = 3
+    old = datetime.now(UTC) - timedelta(days=60)
+    for index in range(3):
+        make_sent(env.db, f"unanswered-{index}", connects=1, sent_at=old)
+    await env.service.maintenance()
+    assert any(text in message for message in env.notifier.messages)
 
 
 async def test_stop_loss_pauses_and_reanudar_resets(env) -> None:
@@ -1517,6 +1636,7 @@ async def test_edit_rejects_offplatform_contact(env) -> None:
 
 
 async def test_search_summary_counts_every_outcome(env) -> None:
+    use_upwork(env)
     make_sent(env.db, "seen")
     jobs = [
         job_raw(id="filter-conn", connects_cost=21),
@@ -1557,6 +1677,7 @@ async def test_search_summary_counts_every_outcome(env) -> None:
 
 
 async def test_search_summary_with_zero_results(env) -> None:
+    use_upwork(env)
     env.mcp.responses[("find_jobs", "search")] = {"jobs": []}
 
     await env.service.search_query("python")
@@ -1918,7 +2039,7 @@ async def test_unexpected_validation_error_stores_draft(env, monkeypatch) -> Non
     def boom(*args, **kwargs):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr("ronin.service.validate_draft", boom)
+    monkeypatch.setattr("ronin.service.drafting.validate_draft", boom)
     lead = await _ingest(env)
 
     assert lead.status == "error"
@@ -1969,7 +2090,7 @@ async def test_sharing_error_lead_url_redrafts_it(env, monkeypatch) -> None:
         cover_letter="Hola, puedo entregar esto con Python y FastAPI."
     )
 
-    async def fake_get_job(url: str) -> dict:
+    async def fake_get_job(url: str, *, paced: bool = False) -> dict:
         return job_raw()
 
     monkeypatch.setattr(env.upwork, "get_job", fake_get_job)
@@ -1990,7 +2111,7 @@ async def test_sharing_error_lead_that_fails_again_stays_error(
     lead = await _ingest(env)
     assert lead.status == "error"
 
-    async def fake_get_job(url: str) -> dict:
+    async def fake_get_job(url: str, *, paced: bool = False) -> dict:
         return job_raw()
 
     monkeypatch.setattr(env.upwork, "get_job", fake_get_job)
@@ -2059,10 +2180,10 @@ async def test_saved_search_stops_on_empty_page_before_page_limit(env) -> None:
     assert len(searches) == 2
 
 
-async def test_saved_search_page_limit_is_three(env) -> None:
-    assert env.service._search_pages({"pages": 9}) == 3
-    assert env.service._search_pages({"pages": True}) == 1
-    assert env.service._search_pages({}) == 1
+def test_saved_search_page_limit_is_three() -> None:
+    assert search_pages({"pages": 9}) == 3
+    assert search_pages({"pages": True}) == 1
+    assert search_pages({}) == 1
 
 
 async def test_smart_search_action_uses_smart_params_and_omits_proposals_max(
@@ -2129,7 +2250,9 @@ async def test_search_skips_saturated_rows_and_counts_them(env) -> None:
 
 
 async def test_already_seen_jobs_count_as_seen_before_saturation(env) -> None:
-    await env.service.ingest_job(job_raw(id="seen", proposals_tier="5 to 10"))
+    await env.service.ingest_job(
+        job_raw(id="seen", proposals_tier="5 to 10"), source="upwork"
+    )
     env.service.search_defaults = {"proposals_max": 30}
     env.service.searches = [{"name": "python", "query": "python"}]
     env.mcp.responses[("find_jobs", "search")] = {

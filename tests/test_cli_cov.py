@@ -18,6 +18,8 @@ from ronin.config import Settings
 from ronin.crypto import Crypto
 from ronin.db import Database
 from ronin.models import Lead
+from ronin.portals.base import Capability, Portal, PortalError, PortalInfo
+from tests.conftest import FakeEntryPoint
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -59,13 +61,125 @@ def test_upwork_login_calls_login_with_oauth_path(tmp_path, monkeypatch) -> None
     _config(tmp_path, monkeypatch)
     seen: list[Path] = []
 
-    async def fake_login(path: Path) -> None:
+    async def fake_login(path: Path, language: object = None) -> None:
         seen.append(path)
 
-    monkeypatch.setattr(cli, "login", fake_login)
+    monkeypatch.setattr("ronin.portals.upwork.portal.login", fake_login)
 
     assert main(["upwork-login"]) == 0
     assert seen == [Settings.load().oauth_path]
+
+
+def test_login_takes_any_portal_with_a_login(tmp_path, monkeypatch, capsys) -> None:
+    config = _config(tmp_path, monkeypatch)
+    seen: list[Path] = []
+
+    async def fake_login(path: Path, language: object = None) -> None:
+        seen.append(path)
+
+    monkeypatch.setattr("ronin.portals.upwork.portal.login", fake_login)
+    assert main(["login", "upwork"]) == 0
+    assert seen == [Settings.load().oauth_path]
+
+    assert main(["login", "hn"]) == 1
+    assert "hn no es un portal con inicio de sesión" in capsys.readouterr().err
+
+    # Un searches.yaml roto no impide renovar la sesión de un portal incluido.
+    (config / "searches.yaml").write_text("searches: 5\n", encoding="utf-8")
+    assert main(["login", "upwork"]) == 0
+    assert len(seen) == 2
+
+
+@pytest.mark.parametrize(
+    ("language", "text"),
+    [
+        ("es", "acme está instalado pero no habilitado; pon primero"),
+        ("en", "acme is installed but not enabled; first set"),
+    ],
+)
+def test_login_of_an_installed_portal_says_to_enable_it(
+    tmp_path, monkeypatch, capsys, install_portals, language, text
+) -> None:
+    config = _config(tmp_path, monkeypatch)
+    (config / "ronin.yaml").write_text(f"ui_language: {language}\n", encoding="utf-8")
+    point = FakeEntryPoint("acme", RuntimeError("roto"))
+    install_portals(point)
+
+    assert main(["login", "acme"]) == 1
+    error = capsys.readouterr().err
+    assert text in error
+    assert "sources.acme.enabled: true" in error
+    assert point.loads == 0
+
+    # Habilitado pero roto no es lo mismo: no se le pide habilitarlo.
+    (config / "searches.yaml").write_text(
+        "searches: []\nsources: {acme: {enabled: true}}\n", encoding="utf-8"
+    )
+    assert main(["login", "acme"]) == 1
+    assert text not in capsys.readouterr().err
+
+
+def test_a_failed_login_says_why(tmp_path, monkeypatch, capsys) -> None:
+    _config(tmp_path, monkeypatch)
+
+    async def fake_login(path: Path, language: object = None) -> None:
+        raise PortalError("login cancelado")
+
+    monkeypatch.setattr("ronin.portals.upwork.portal.login", fake_login)
+    assert main(["login", "upwork"]) == 1
+    assert "login cancelado" in capsys.readouterr().err
+
+
+class _Login(Portal):
+    info = PortalInfo(
+        name="acme", label="Acme", capabilities=frozenset({Capability.LOGIN})
+    )
+
+    async def login(self) -> None:
+        self.ctx.store.set("avisado", "0")
+        assert self.ctx.store.get("avisado") == "0"
+        self.ctx.session_path.write_text("{}", encoding="utf-8")
+
+
+def test_portals_asks_for_the_session_until_the_login(
+    tmp_path, monkeypatch, capsys, install_portals
+) -> None:
+    config = _config(tmp_path, monkeypatch)
+    install_portals(FakeEntryPoint("acme", _Login))
+    (config / "searches.yaml").write_text(
+        "searches: []\nsources: {acme: {enabled: true}}\n", encoding="utf-8"
+    )
+
+    def missing() -> str:
+        assert main(["portals"]) == 0
+        lines = capsys.readouterr().out.splitlines()
+        return lines[lines.index("acme: Acme · habilitado") + 2]
+
+    assert missing() == "  falta: sesión (uv run ronin login acme)"
+    assert main(["login", "acme"]) == 0
+    assert missing() == "  falta: nada"
+
+
+def test_a_bad_portal_block_only_warns_at_run_time(
+    tmp_path, monkeypatch, caplog
+) -> None:
+    config = _config(tmp_path, monkeypatch)
+    (config / "searches.yaml").write_text(
+        "searches: []\n"
+        "sources:\n"
+        "  nope: {enabled: true}\n"
+        "  jobicy: 1\n"
+        "  freelancer: {enabled: true, min_hourly_usd: x-privado}\n",
+        encoding="utf-8",
+    )
+    assert main(["init-key"]) == 0
+    service = cli.build_service(Settings.load(), NullNotifier())
+    warned = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert any("no hay un portal llamado nope" in item for item in warned)
+    assert any("sources.jobicy debe ser un objeto" in item for item in warned)
+    assert any("min_hourly_usd debe ser un número" in item for item in warned)
+    assert "x-privado" not in caplog.text
+    assert service.searches == []
 
 
 def test_borradores_without_rows_reports_empty(tmp_path, monkeypatch, capsys) -> None:
@@ -156,7 +270,7 @@ def test_run_configures_logging_builds_service_and_starts_bot(
     import ronin.logging_setup as logging_setup
     import ronin.telegram_bot as telegram_bot
 
-    def fake_logging(data_dir: Path, timezone: str) -> None:
+    def fake_logging(data_dir: Path, timezone: str, **kwargs: object) -> None:
         events.append(("logging", data_dir, timezone))
 
     def fake_build(settings: Settings):

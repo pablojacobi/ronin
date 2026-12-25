@@ -7,6 +7,7 @@ import pytest
 
 from ronin.config import ConfigError, Settings
 from ronin.llm import RESEARCH_SCHEMA, LlmClient, LlmError
+from ronin.portals.registry import builtin_registry
 
 
 def _settings(tmp_path) -> Settings:
@@ -93,7 +94,10 @@ def test_research_uses_only_web_tools_and_the_query(tmp_path, monkeypatch) -> No
         return subprocess.CompletedProcess(command, 0, json.dumps(payload), "")
 
     monkeypatch.setattr("ronin.llm.subprocess.run", fake_run)
-    client = LlmClient(_settings(tmp_path))
+    client = LlmClient(
+        _settings(tmp_path),
+        blocked_hosts=builtin_registry().research_blocked_hosts(),
+    )
     result = client.research("¿Discogs permite scraping?")
     assert result["findings"] == "ok"
     assert prompts == ["¿Discogs permite scraping?"]
@@ -332,3 +336,27 @@ def test_timeout_raises(tmp_path, monkeypatch) -> None:
     client = LlmClient(_settings(tmp_path))
     with pytest.raises(LlmError):
         client.complete("hola", {})
+
+
+def test_upwork_draft_schema_requires_the_opening_request(
+    tmp_path, monkeypatch
+) -> None:
+    client = LlmClient(_settings(tmp_path))
+    seen: list[dict] = []
+
+    def fake_complete(prompt, schema, **kwargs):
+        seen.append(schema)
+        return {}
+
+    monkeypatch.setattr(client, "complete", fake_complete)
+    client.draft("perfil", {}, {}, source="upwork", posting_rules=True)
+    client.draft("perfil", {}, {}, source="freelancer")
+
+    assert "opening_request" in seen[0]["required"]
+    assert "opening_request" in seen[0]["properties"]
+    assert "requested_details" in seen[0]["required"]
+    assert "requested_details" in seen[0]["properties"]
+    assert "opening_request" not in seen[1].get("required", [])
+    assert "opening_request" not in seen[1]["properties"]
+    assert "requested_details" not in seen[1].get("required", [])
+    assert "requested_details" not in seen[1]["properties"]

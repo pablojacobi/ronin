@@ -2,17 +2,17 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from ronin.config import ConfigError, load_portfolio, load_searches
+from ronin.config import ConfigError, load_portfolio
+from ronin.portals.upwork.client import UpworkPolicyError
 from ronin.service import ServiceError, render_report
-from ronin.upwork.client import UpworkPolicyError
-from tests.conftest import REPO, draft_payload, job_raw, make_sent
+from tests.conftest import draft_payload, job_raw, make_sent
 from tests.test_service import proposal_preview
 
 
 async def test_manual_project_selection_and_preview(env):
     env.settings.mode = "live"
     env.service.portfolio = {"123": "Rails case"}
-    lead = await env.service.ingest_job(job_raw(job_type="hourly"))
+    lead = await env.service.ingest_job(job_raw(job_type="hourly"), source="upwork")
     assert env.notifier.buttons[-1][-1][0][1] == f"portfolio:{lead.id}"
     await env.service.choose_portfolio(lead.id, None)
     assert env.notifier.buttons[-1][0][0][1] == f"portfolio:{lead.id}:123"
@@ -42,7 +42,7 @@ async def test_priority_preparation_uses_no_project(env):
     env.settings.prepare_priority = True
     env.service.portfolio = {"123": "Python"}
     env.mcp.responses[("manage_proposals", "create")] = proposal_preview()
-    await env.service.ingest_job(job_raw(job_type="hourly"))
+    await env.service.ingest_job(job_raw(job_type="hourly"), source="upwork")
     params = next(
         args["params"]
         for name, args in env.mcp.calls
@@ -80,14 +80,16 @@ async def test_oversize_cover_retried_and_never_truncated(env):
         draft_payload(cover_letter="word " * 111),
         draft_payload(cover_letter="Test one case."),
     ]
-    lead = await env.service.ingest_job(job_raw())
+    lead = await env.service.ingest_job(job_raw(), source="upwork")
     assert env.llm.draft_calls == 2
     assert lead.cover_letter.startswith("Test one case.")
 
 
 async def test_funnel_survives_purge_without_job_content(env):
     env.llm.score_data["estimated_hours"] = 4
-    lead = await env.service.ingest_job(job_raw(proposals_tier="5 to 10"))
+    lead = await env.service.ingest_job(
+        job_raw(proposals_tier="5 to 10"), source="upwork"
+    )
     lead.status = "sent"
     lead.sent_at = datetime.now(UTC) - timedelta(hours=1)
     lead.meta["viewed_by_client"] = True
@@ -95,19 +97,11 @@ async def test_funnel_survives_purge_without_job_content(env):
     env.db.update_lead(lead)
     make_sent(env.db, "other")
     env.db.purge_derived(datetime.now(UTC) + timedelta(hours=1))
-    assert "job" not in env.db.get_lead(lead.id).meta
+    assert env.db.get_lead(lead.id).meta["job"] == {"job_type": "fixed"}
     report = render_report(env.db)
     assert "Competencia <10 · 1 envíos · 1/1 · 1 entrevistas" in report
     assert "Horas estimadas ≤5 · 1 envíos · 1/1" in report
     assert "Competencia ? · 1 envíos · —" in report
-
-
-def test_short_hourly_searches_come_first():
-    searches = load_searches(REPO / "config" / "searches.yaml")
-    for query in searches[:2]:
-        assert query["job_type"] == "hourly"
-        assert query["duration"] == "less_than_1_month"
-        assert query["proposals_max"] < 10
 
 
 async def test_low_competition_processed_first_in_batch(env):
@@ -118,6 +112,9 @@ async def test_low_competition_processed_first_in_batch(env):
         for i, t in enumerate(["20 to 50", "Less than 5", "10 to 15", "5 to 10"], 1)
     ]
     result = await env.service._ingest_rows(
-        rows, payment_verified=True, paced=False, stats=SearchStats(label="test")
+        rows,
+        portal=env.service._portal("upwork"),
+        payment_verified=True,
+        stats=SearchStats(label="test"),
     )
     assert [lead.job_id for lead in result] == ["2", "4", "3", "1"]

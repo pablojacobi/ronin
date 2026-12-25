@@ -7,8 +7,13 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet
 
+from .errors import BilingualError
+from .i18n import command
+from .private_files import private_dir
+from .reading import reading
 
-class MissingKeyError(RuntimeError):
+
+class MissingKeyError(BilingualError):
     pass
 
 
@@ -18,17 +23,20 @@ class Crypto:
         self._fernet = Fernet(self._load_key())
 
     def _load_key(self) -> bytes:
-        if not self.key_path.exists():
+        try:
+            with reading(self.key_path):
+                return self.key_path.read_bytes().strip()
+        except FileNotFoundError:
             raise MissingKeyError(
-                "falta data.key; corre `python -m ronin init-key` una vez en el host"
-            )
-        return self.key_path.read_bytes().strip()
+                f"falta data.key; corre `{command('init-key')}` una vez en el host",
+                f"data.key is missing; run `{command('init-key')}` once on the host",
+            ) from None
 
     @classmethod
     def create_key(cls, key_path: Path) -> Path:
-        if key_path.exists():
+        if os.path.lexists(key_path):
             raise FileExistsError(f"{key_path} ya existe; no lo sobrescribo")
-        key_path.parent.mkdir(parents=True, exist_ok=True)
+        private_dir(key_path.parent)
         key = Fernet.generate_key()
         fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:

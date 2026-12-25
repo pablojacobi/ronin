@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import logging
-import os
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+from .private_files import private_dir, private_opener
+from .redact import redact
+from .zone import local_zone
 
 FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 DATEFMT = "%Y-%m-%dT%H:%M:%S%z"
@@ -15,15 +19,19 @@ BACKUP_DAYS = 14
 NOISY_LOGGERS = ("httpx", "httpx2", "httpcore", "mcp", "telegram")
 
 
-def _chmod(path: Path, mode: int) -> None:
-    try:
-        os.chmod(path, mode)
-    except OSError:
-        pass
+class RedactingFormatter(logging.Formatter):
+    """Tapa los secretos en la línea ya armada, tracebacks y causas incluidos."""
+
+    def __init__(self, secrets: Iterable[str] = ()) -> None:
+        super().__init__(FORMAT, datefmt=DATEFMT)
+        self.secrets = frozenset(secrets)
+
+    def format(self, record: logging.LogRecord) -> str:
+        return redact(super().format(record), self.secrets)
 
 
 class DailyRotatingFileHandler(TimedRotatingFileHandler):
-    """Rota a medianoche en la zona configurada y deja el archivo en 600."""
+    """Rota a medianoche en la zona configurada y crea cada archivo en 600."""
 
     def __init__(self, filename: str, *, timezone: str, backup_count: int) -> None:
         self.timezone = ZoneInfo(timezone)
@@ -43,16 +51,21 @@ class DailyRotatingFileHandler(TimedRotatingFileHandler):
         return int(next_midnight.timestamp())
 
     def _open(self):
-        stream = super()._open()
-        _chmod(Path(self.baseFilename), 0o600)
-        return stream
+        return open(
+            self.baseFilename,
+            self.mode,
+            encoding=self.encoding,
+            errors=self.errors,
+            opener=private_opener,
+        )
 
 
 def configure_logging(
     data_dir: Path,
-    timezone: str = "America/Santiago",
+    timezone: str | None = None,
     *,
     level: int = logging.INFO,
+    secrets: Iterable[str] = (),
 ) -> None:
     root = logging.getLogger()
     for handler in list(root.handlers):
@@ -60,7 +73,7 @@ def configure_logging(
             root.removeHandler(handler)
             handler.close()
 
-    formatter = logging.Formatter(FORMAT, datefmt=DATEFMT)
+    formatter = RedactingFormatter(secrets)
 
     stream = logging.StreamHandler()
     stream.setLevel(level)
@@ -69,12 +82,11 @@ def configure_logging(
     root.addHandler(stream)
 
     log_dir = Path(data_dir) / "logs"
-    log_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    _chmod(log_dir, 0o700)
+    private_dir(log_dir)
 
     file_handler = DailyRotatingFileHandler(
         str(log_dir / "ronin.log"),
-        timezone=timezone,
+        timezone=timezone or local_zone()[0],
         backup_count=BACKUP_DAYS,
     )
     file_handler.setLevel(level)
