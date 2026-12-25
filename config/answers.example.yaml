@@ -1,0 +1,40 @@
+# Answers for `uv run ronin setup --answers FILE`, which asks nothing. Copy this file and
+# replace the values: they are made up. Setup refuses the name, the location and the fact
+# of the example, which are in Spanish. Every question: docs/setup.md
+# No secrets here: the Telegram token and the API keys go in their own .env files, or
+# are typed, hidden, in `uv run ronin setup`.
+ui_language: es # es | en: the language of the bot. Change it to en to see Ronin in English
+timezone: Etc/UTC # IANA name; without this key, the zone of the machine
+
+llm:
+  # claude (CLI with a subscription) | anthropic (with a key) | openai | openrouter |
+  # gemini | local (Ollama) | api (any other that is compatible with OpenAI)
+  provider: api
+  base_url: https://api.openai.com/v1 # only for api and local
+  api_key_env: OPENAI_API_KEY # only for api: the name of the variable, not the key
+  model: gpt-5-mini # the name the provider uses; every provider but claude
+  # claude_model: claude-sonnet-5-5 # only for claude; optional
+
+owner:
+  role: Freelance developer
+  core_stack: [Python, FastAPI] # what you do best
+  other_stack: [Docker] # optional: what you also accept
+  languages: [en, es] # the preferred one first
+  max_hours_per_week: 30 # optional
+  letter_language: posting # posting (the one of each job) or a language
+
+rates: # USD
+  hourly_min: 30 # jobs that pay less are discarded
+  hourly_floor: 35 # the least you propose; hourly_min by default
+  fixed_min: 500
+
+portals: [himalayas] # `uv run ronin portals` lists them; upwork too
+
+search:
+  keywords: [python, fastapi] # core_stack by default
+
+profile:
+  name: Nombre Inventado # replace it
+  location: Ciudad Ejemplo # replace it, or remove the line: optional
+  facts: # true and checkable: a proposal can only state what is here
+    - Mantengo una API de reservas en Python con pruebas automáticas.

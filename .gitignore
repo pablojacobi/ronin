@@ -1,0 +1,14 @@
+local/
+.env
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+.coverage
+.coverage.*
+
+# Answers for `ronin setup --answers`
+answers.local.yaml

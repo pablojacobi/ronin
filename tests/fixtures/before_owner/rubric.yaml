@@ -1,0 +1,164 @@
+# Rúbrica de Ronin. El código lee todos los números de aquí.
+filters:
+  hourly_rate_min: 25
+  fixed_budget_min: 50
+  fixed_rate_min: 25
+  proposals_max: 30
+  # Con esta cota inferior de propuestas o más, el envío automático se retiene;
+  # la tarjeta y el borrador siguen. Ausente: 20.
+  auto_send_proposals_below: 20
+  posted_within_hours: 24
+  connects_max: 20
+
+pricing:
+  floor_hourly: 45
+  small_job_hours_max: 20
+  small_fixed_budget_max: 500
+
+scoring:
+  max_total: 100
+  criteria:
+    autonomy:
+      max: 30
+    fit:
+      max: 20
+    rate:
+      max: 10
+    client:
+      max: 30
+    competition:
+      max: 10
+  bonus:
+    recurring:
+      points: 5
+    spanish_speaking:
+      points: 5
+  # rate, client y competition los calcula el código (ronin/rubric.py); el LLM
+  # solo puntúa autonomy y fit. Todos los cortes viven aquí.
+  rate:
+    # Sin tarifa declarada (o fijo sin estimated_hours) se usa este valor neutro.
+    neutral: 4
+    # Tarifa efectiva USD/h, de mayor a menor: se toma el primer corte que aplica.
+    bands:
+      - {min: 50, points: 10}
+      - {min: 35, points: 7}
+      - {min: 25, points: 4}
+      - {min: 0, points: 0}
+  client:
+    max: 30
+    # Cliente sin historial (feedback_count, contratos y jobs con contratación
+    # todos en cero o ausentes): bajo pero nunca cero.
+    no_history: 6
+    # Fuentes que no son Upwork no traen client_record.
+    external: 12
+    # Feedback: weight * quality * confidence. Solo cuenta con
+    # feedback_count >= 1 y feedback_score > 0; un feedback 0 o ausente con
+    # reseñas se trata como desconocido, no como mal cliente.
+    feedback:
+      weight: 14
+      # quality = clamp((score - min_score) / (full_score - min_score), 0, 1).
+      min_score: 4.0
+      full_score: 4.8
+      # confidence = min(feedback_count / full_count, 1).
+      full_count: 5
+    # Cliente con feedback bajo: si tiene al menos min_count reseñas y un
+    # feedback entre 0 y max_score, el cliente queda topado en cap puntos.
+    bad:
+      min_count: 3
+      max_score: 4.0
+      cap: 4
+    # Pago medio del cliente (spend_total / hours_total, solo con historial
+    # suficiente): si queda por debajo de cada corte, tope al primer corte que
+    # aplique y al más bajo. Es una cota superior porque mezcla precio fijo.
+    # Si el bloque falta, se copian estos valores por defecto; para apagarlo,
+    # deja el bloque con caps: [].
+    low_rate:
+      min_hours: 100
+      caps:
+        - {below: 15, cap: 8}
+        - {below: 25, cap: 18}
+    # Cada señal aporta weight * min(valor / full, 1); hire_rate, contratos y
+    # jobs con contratación suman 8 + 4 + 4 y el bloque de feedback, 14: 30.
+    signals:
+      hire_rate:
+        field: hire_rate_percent
+        weight: 8
+        full: 50
+      contracts_total:
+        field: contracts_total
+        weight: 4
+        full: 5
+      jobs_with_hires:
+        field: jobs_with_hires
+        weight: 4
+        full: 5
+  competition:
+    # Propuestas: 5 puntos, 3 si falta el dato. Upwork usa proposals_tier y
+    # Freelancer su bid_count publicado.
+    proposals:
+      missing: 3
+      bands:
+        - {max: 4, points: 5}
+        - {max: 9, points: 4}
+        - {max: 14, points: 3}
+        - {max: 19, points: 2}
+        - {max: 29, points: 1}
+        - {max: null, points: 0}
+    # Antigüedad en horas: 3 puntos, 2 si falta la fecha.
+    age:
+      missing: 2
+      bands:
+        - {max: 2, points: 3}
+        - {max: 8, points: 2}
+        - {max: 24, points: 1}
+        - {max: null, points: 0}
+    # Costo en Connects: 2 puntos, 1 si falta el dato.
+    connects:
+      missing: 1
+      bands:
+        - {max: 8, points: 2}
+        - {max: 12, points: 1}
+        - {max: null, points: 0}
+  # Motivos que obligan a descartar el job (los evalúa el prompt de score).
+  discard_reasons:
+    - "más de 20 h/semana o full-time"
+    - "presencial o con reuniones diarias fijas"
+    - "no es software (diseño, redacción, data entry, etiquetado)"
+    - "requiere dispositivos físicos o la presencia del dueño"
+    - "smart contracts que manejan dinero"
+    - "mobile apps (iOS, Android, React Native, Flutter)"
+    - "requiere un idioma distinto de inglés o español"
+    - "poco ético o contra los términos de Upwork"
+    - "el cliente prohíbe el uso de IA"
+    - "tarifa efectiva menor a 45 USD/h con más de ~20 h de trabajo o más de una semana de plazo"
+  decisions:
+    card_min: 60
+    priority_min: 75
+    digest_min: 50
+    # Un lead >= priority_min que no alcanza alguno de estos pisos se muestra
+    # como prioritario pero no se envía ni se prepara solo.
+    auto_send_floors:
+      client: 18
+      fit: 15
+      autonomy: 20
+
+limits:
+  proposals_per_day: 5
+  monthly_connects: 120
+  stop_loss_proposals: 15
+
+# Carril reputación: trabajos chicos y automatizables para sumar reseñas.
+# Si el bloque falta, el carril queda apagado.
+reputation:
+  enabled: true
+  auto_send: false        # ningún lead del carril se prepara ni envía solo salvo true
+  until_hired: 5          # el carril se apaga tras esta cantidad de leads del carril con outcome "hired"
+  budget_min: 50          # USD, precio fijo (nunca por debajo de filters.fixed_budget_min)
+  budget_max: 300
+  hours_max: 10           # estimated_hours del LLM
+  proposals_max: 10       # cota inferior de proposals_tier <= este valor
+  autonomy_min: 24        # de 30
+  fit_min: 15             # de 20
+  client_min_hires: 1     # client_record: al menos una contratación previa
+  per_week: 3             # propuestas del carril por semana ISO (hora del dueño)
+  connects_per_month: 40  # parte del carril en limits.monthly_connects

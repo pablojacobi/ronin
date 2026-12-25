@@ -1,0 +1,159 @@
+# Ronin's rubric: what it discards, how it scores and how much it sends. Your own copy is
+# <config_dir>/rubric.yaml, which `uv run ronin setup` writes with your rates: edit that one.
+# Amounts are in USD. Every key: docs/configuration.md
+filters:
+  hourly_rate_min: 25
+  fixed_budget_min: 50
+  fixed_rate_min: 25
+  proposals_max: 30
+  # From this many proposals on, nothing is sent by itself: the card and the draft stay.
+  # Without this key: 20.
+  auto_send_proposals_below: 20
+  posted_within_hours: 24
+  connects_max: 20
+
+pricing:
+  floor_hourly: 45
+  small_job_hours_max: 20
+  small_fixed_budget_max: 500
+
+scoring:
+  max_total: 100
+  criteria:
+    autonomy:
+      max: 30
+    fit:
+      max: 20
+    rate:
+      max: 10
+    client:
+      max: 30
+    competition:
+      max: 10
+  bonus:
+    # Each name is a bonus: its `points` and, in `when`, when to give them. Add your own.
+    # `when` is read by the language model as written, in any language.
+    recurring:
+      points: 5
+      when: "el cliente ofrece trabajo recurrente o de mantenimiento"
+  # Points for autonomy and fit come from the language model. Rate, client and competition
+  # are calculated from the numbers below.
+  rate:
+    # Points when the pay is unknown (also a fixed price without estimated hours).
+    neutral: 4
+    # Pay in USD per hour, highest first: the first band reached applies.
+    bands:
+      - {min: 50, points: 10}
+      - {min: 35, points: 7}
+      - {min: 25, points: 4}
+      - {min: 0, points: 0}
+  client:
+    max: 30
+    # Points of a client without reviews, contracts or hires: low, never zero.
+    no_history: 6
+    # Points on portals that do not show the client's record.
+    external: 12
+    # Points for reviews: weight x quality x confidence. A client without reviews, or with a
+    # score of 0, gets none here; that is not treated as a bad client.
+    feedback:
+      weight: 14
+      # Review average that gives no points (min_score) and that gives them all (full_score).
+      min_score: 4.0
+      full_score: 4.8
+      # Reviews needed to trust the average in full.
+      full_count: 5
+    # A client with at least min_count reviews and an average under max_score gets at most
+    # `cap` points.
+    bad:
+      min_count: 3
+      max_score: 4.0
+      cap: 4
+    # Limits clients that pay little per hour on average, once they have min_hours paid hours.
+    # Under `below` USD per hour, the client gets at most `cap` points; the lowest cap wins.
+    # Without this block these same values apply. To turn it off, use caps: [].
+    low_rate:
+      min_hours: 100
+      caps:
+        - {below: 15, cap: 8}
+        - {below: 25, cap: 18}
+    # Each signal gives up to `weight` points, all of them when its value reaches `full`.
+    # With the 14 of feedback they add up to 30.
+    signals:
+      hire_rate:
+        field: hire_rate_percent
+        weight: 8
+        full: 50
+      contracts_total:
+        field: contracts_total
+        weight: 4
+        full: 5
+      jobs_with_hires:
+        field: jobs_with_hires
+        weight: 4
+        full: 5
+  competition:
+    # Fewer proposals, more points (up to 5); `missing` when the number is unknown.
+    proposals:
+      missing: 3
+      bands:
+        - {max: 4, points: 5}
+        - {max: 9, points: 4}
+        - {max: 14, points: 3}
+        - {max: 19, points: 2}
+        - {max: 29, points: 1}
+        - {max: null, points: 0}
+    # Hours since the job was posted (up to 3 points); `missing` without a date.
+    age:
+      missing: 2
+      bands:
+        - {max: 2, points: 3}
+        - {max: 8, points: 2}
+        - {max: 24, points: 1}
+        - {max: null, points: 0}
+    # Cost in Connects (up to 2 points); `missing` when unknown.
+    connects:
+      missing: 1
+      bands:
+        - {max: 8, points: 2}
+        - {max: 12, points: 1}
+        - {max: null, points: 0}
+  # Reasons to discard a job, applied by the language model as written. Add your own. Do not
+  # repeat hours a week or languages (`owner:` in ronin.yaml) or the minimum rate
+  # (pricing.floor_hourly).
+  discard_reasons:
+    - "presencial o con reuniones diarias fijas"
+    - "no es el tipo de trabajo que describe el perfil del dueño: su rol y lo que sabe hacer"
+    - "requiere dispositivos físicos o la presencia del dueño"
+    - "poco ético o contra los términos del portal"
+    - "el cliente prohíbe el uso de IA"
+  decisions:
+    card_min: 60
+    priority_min: 75
+    digest_min: 50
+    # A priority job (priority_min or more) that misses one of these is shown as priority, but
+    # is not prepared or sent by itself.
+    auto_send_floors:
+      client: 18
+      fit: 15
+      autonomy: 20
+
+limits:
+  proposals_per_day: 5
+  monthly_connects: 120
+  stop_loss_proposals: 15
+
+# Reputation lane: small jobs that can be automated, to earn the first reviews.
+# Without this block the lane is off.
+reputation:
+  enabled: true
+  auto_send: false          # true lets the lane prepare and send without you
+  until_hired: 5            # the lane closes after this many of its jobs are marked hired
+  budget_min: 50            # USD, fixed price; not under filters.fixed_budget_min
+  budget_max: 300
+  hours_max: 10             # most estimated hours
+  proposals_max: 10         # most proposals the job may already have
+  autonomy_min: 24          # out of 30
+  fit_min: 15               # out of 20
+  client_min_hires: 1       # earlier hires the client needs
+  per_week: 3               # proposals of the lane a week (Monday to Sunday, your time zone)
+  connects_per_month: 40    # the lane's share of limits.monthly_connects

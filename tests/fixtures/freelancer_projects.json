@@ -1,0 +1,198 @@
+{
+  "status": "success",
+  "result": {
+    "projects": [
+      {
+        "id": 40872001,
+        "owner_id": 551100,
+        "title": "FastAPI Backend & PostgreSQL Pipeline",
+        "type": "fixed",
+        "seo_url": "python/FastAPI-Backend-PostgreSQL-Pipeline",
+        "currency": {
+          "id": 1,
+          "code": "USD",
+          "sign": "$",
+          "name": "US Dollar",
+          "exchange_rate": 1.0
+        },
+        "budget": {
+          "minimum": 750.0,
+          "maximum": 1500.0
+        },
+        "bid_stats": {
+          "bid_count": 12,
+          "bid_avg": 1100.0
+        },
+        "time_submitted": 1797506500,
+        "bidperiod": 10,
+        "description": "We need a senior Python developer to build a FastAPI backend with PostgreSQL and automated ingestion tests.",
+        "jobs": [
+          {
+            "id": 13,
+            "name": "Python"
+          },
+          {
+            "id": 607,
+            "name": "PostgreSQL"
+          }
+        ]
+      },
+      {
+        "id": 40872002,
+        "owner_id": 551101,
+        "title": "LLM Agent Evaluation Harness (Part-time)",
+        "type": "hourly",
+        "seo_url": "python/LLM-Agent-Evaluation-Harness",
+        "currency": {
+          "id": 1,
+          "code": "USD",
+          "sign": "$",
+          "name": "US Dollar",
+          "exchange_rate": 1.0
+        },
+        "budget": {
+          "minimum": 45.0,
+          "maximum": 70.0
+        },
+        "bid_stats": {
+          "bid_count": 8,
+          "bid_avg": 55.0
+        },
+        "time_submitted": 1797506400,
+        "bidperiod": 7,
+        "description": "Looking for a senior engineer (15 h/week) to maintain a Python + TypeScript LLM evaluation harness.",
+        "jobs": [
+          {
+            "id": 13,
+            "name": "Python"
+          },
+          {
+            "id": 979,
+            "name": "Typescript"
+          }
+        ]
+      },
+      {
+        "id": 40872003,
+        "owner_id": null,
+        "title": "Seed Packet Label Generator",
+        "type": "fixed",
+        "seo_url": "python/Seed-Packet-Label-Generator",
+        "currency": {
+          "id": 1,
+          "code": "USD",
+          "sign": "$",
+          "name": "US Dollar",
+          "exchange_rate": 1.0
+        },
+        "budget": {
+          "minimum": 30.0,
+          "maximum": 250.0
+        },
+        "bid_stats": {
+          "bid_count": 14,
+          "bid_avg": 120.0
+        },
+        "time_submitted": 1797506300,
+        "bidperiod": 7,
+        "description": "A script that reads a list of seeds and prints one label per packet.",
+        "jobs": [
+          {
+            "id": 13,
+            "name": "Python"
+          }
+        ]
+      },
+      {
+        "id": 40872004,
+        "owner_id": null,
+        "title": "Chess Club Pairings Panel",
+        "type": "fixed",
+        "seo_url": "javascript/Chess-Club-Pairings-Panel",
+        "currency": {
+          "id": 1,
+          "code": "USD",
+          "sign": "$",
+          "name": "US Dollar",
+          "exchange_rate": 1.0
+        },
+        "budget": {
+          "minimum": 250.0,
+          "maximum": 750.0
+        },
+        "bid_stats": {
+          "bid_count": 180,
+          "bid_avg": 500.0
+        },
+        "time_submitted": 1797506200,
+        "bidperiod": 7,
+        "description": "A small web panel where a chess club enters results and gets the next pairings.",
+        "jobs": [
+          {
+            "id": 13,
+            "name": "Python"
+          }
+        ]
+      },
+      {
+        "id": 40872005,
+        "owner_id": null,
+        "title": "Tea Shop Stock Report",
+        "type": "fixed",
+        "seo_url": "python/Tea-Shop-Stock-Report",
+        "currency": {
+          "id": 11,
+          "code": "INR",
+          "sign": "\u20b9",
+          "name": "Indian Rupee",
+          "exchange_rate": 0.01
+        },
+        "budget": {
+          "minimum": 600.0,
+          "maximum": 1500.0
+        },
+        "bid_stats": {
+          "bid_count": 15,
+          "bid_avg": 900.0
+        },
+        "time_submitted": 1797506100,
+        "bidperiod": 7,
+        "description": "Build the weekly stock report of a tea shop from two spreadsheets.",
+        "jobs": [
+          {
+            "id": 13,
+            "name": "Python"
+          }
+        ]
+      }
+    ],
+    "users": {
+      "551100": {
+        "id": 551100,
+        "location": {
+          "country": {
+            "name": "United States"
+          }
+        },
+        "status": {
+          "payment_verified": true,
+          "email_verified": true,
+          "deposit_made": true,
+          "identity_verified": false
+        }
+      },
+      "551101": {
+        "id": 551101,
+        "location": {
+          "country": {
+            "name": "Canada"
+          }
+        },
+        "status": {
+          "payment_verified": false,
+          "email_verified": true
+        }
+      }
+    }
+  }
+}

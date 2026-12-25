@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Python.org Jobs Feed</title>
+    <link>https://www.python.org/jobs/</link>
+    <description>Python jobs from Python.org</description>
+    <atom:link href="https://www.python.org/jobs/feed/rss/" rel="self"/>
+    <language>en-us</language>
+    <item>
+      <title>Python Developer, Example Bakery</title>
+      <link>https://www.python.org/jobs/900004/</link>
+      <description>Remote, Canada
+&lt;p&gt;Example Bakery wants a permanent developer for the program that plans its ovens. The role is remote. Base pay is $80,000-$100,000 a year.&lt;/p&gt;
+&lt;p&gt;Apply at: &lt;a href="https://bakery.example/careers"&gt;https://bakery.example/careers&lt;/a&gt;&lt;/p&gt;</description>
+      <guid>https://www.python.org/jobs/900004/</guid>
+    </item>
+    <item>
+      <title>Data Engineer, Example Tramways</title>
+      <link>https://www.python.org/jobs/900003/</link>
+      <description>Porto, Porto, Portugal
+&lt;p&gt;Look after the Python jobs that count passengers per stop. Three days a week at the depot.&lt;/p&gt;
+&lt;p&gt;Apply at: &lt;a href="https://tramways.example/careers"&gt;https://tramways.example/careers&lt;/a&gt;&lt;/p&gt;</description>
+      <guid>https://www.python.org/jobs/900003/</guid>
+    </item>
+    <item>
+      <title>Bird Song Archivist (Audio &amp; Metadata), Example Aviary</title>
+      <link>https://www.python.org/jobs/900002/</link>
+      <description>Remote, Remote, South America, Europe
+&lt;p&gt;Example Aviary offers a six-week contract to label and index its recordings from home.&lt;/p&gt;
+&lt;p&gt;Tools: Python, SQLite and a lot of patience.&lt;/p&gt;</description>
+      <guid>https://www.python.org/jobs/900002/</guid>
+    </item>
+    <item>
+      <title>Remote Python Puzzle Developer (Pygame) - $40-60/hr Contract, Example Puzzles</title>
+      <link>https://www.python.org/jobs/900001/</link>
+      <description>Remote / Worldwide, Worldwide
+&lt;p&gt;Remote Python Puzzle Developer (Pygame) | Contract | $40-60/hr&lt;/p&gt;
+&lt;p&gt;Ten small puzzles for a children's magazine, each with its own tests.&lt;/p&gt;
+&lt;p&gt;Apply: &lt;a href="https://jobs.example/post/1"&gt;https://jobs.example/post/1&lt;/a&gt;
+Questions: &lt;a href="mailto:jobs@example.test"&gt;jobs@example.test&lt;/a&gt;&lt;/p&gt;</description>
+      <guid>https://www.python.org/jobs/900001/</guid>
+    </item>
+  </channel>
+</rss>

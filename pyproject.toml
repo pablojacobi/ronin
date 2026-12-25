@@ -1,0 +1,60 @@
+[project]
+name = "ronin"
+version = "0.1.0"
+description = "Finds freelance work on several portals, scores it, drafts the proposal and leaves the decision to you in Telegram"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "cryptography==51.0.1",
+    "defusedxml==0.7.1",
+    "httpx==0.28.1",
+    "mcp==2.3.0",
+    "python-telegram-bot[job-queue]==22.8",
+    "PyYAML==6.0.4",
+]
+
+[project.scripts]
+ronin = "ronin.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "pytest-cov",
+    "ruff",
+]
+
+[tool.setuptools.packages.find]
+include = ["ronin*"]
+
+[tool.setuptools.package-data]
+ronin = ["prompts/*.md", "default_rubric.yaml"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["SIM105"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["ronin"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+precision = 2
+fail_under = 99.5

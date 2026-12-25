@@ -1,0 +1,24 @@
+services:
+  ronin:
+    build: .
+    restart: unless-stopped
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+    user: "${RONIN_UID:-1000}:${RONIN_GID:-1000}"
+    environment:
+      RONIN_CONFIG_DIR: /config
+      RONIN_DATA_DIR: /data
+      RONIN_CLAUDE_BINARY: /claude/claude
+      HOME: /home/ronin
+    tmpfs:
+      - /home/ronin:mode=1777
+    volumes:
+      - ${RONIN_CONFIG_DIR:-${HOME}/.config/ronin}:/config:ro
+      - ${RONIN_DATA_DIR:-${HOME}/.local/share/ronin}:/data
+      # The Claude Code program, set in .env. Without it an empty file is mounted, and
+      # `ronin check` and `ronin run` tell you if something needs it.
+      - ${CLAUDE_BINARY:-/dev/null}:/claude/claude:ro

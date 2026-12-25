@@ -1,0 +1,133 @@
+# Example searches.yaml for a software freelancer. The words and the amounts are made up:
+# they are not a recommendation. Before using it, change every query to your own skills, and
+# rate_min, budget_min, min_hourly_usd and min_fixed_usd to what you accept, in USD.
+# Copy what fits your work into <config_dir>/searches.yaml. Keys: docs/configuration.md
+#
+# The search with `lane: reputation` needs `reputation.enabled: true` in rubric.yaml.
+defaults:
+  verified_payment_only: true
+  proposals_max: 30
+searches:
+  # By title, hourly and fixed price apart, each with its own floor.
+  - name: javascript-hourly
+    title: JavaScript
+    job_type: hourly
+    rate_min: 50
+    sort: recency
+    limit: 10
+  - name: javascript-fixed
+    title: JavaScript
+    job_type: fixed
+    budget_min: 1000
+    sort: recency
+    limit: 10
+  - name: python-hourly
+    title: Python
+    job_type: hourly
+    rate_min: 50
+    sort: recency
+    limit: 10
+  - name: python-fixed
+    title: Python
+    job_type: fixed
+    budget_min: 1000
+    sort: recency
+    limit: 10
+  # By text, in the whole posting.
+  - name: web-app
+    query: web application development
+    budget_min: 1000
+    sort: recency
+    limit: 10
+  - name: mobile-app
+    query: mobile app development
+    budget_min: 1000
+    sort: recency
+    limit: 10
+  - name: api-integration
+    query: API integration
+    budget_min: 1000
+    sort: recency
+    limit: 10
+  # With operators, and more filters: short jobs with few proposals.
+  - name: short-fixes
+    query: '(website OR "web app") AND (bug OR fix)'
+    job_type: hourly
+    duration: less_than_1_month
+    rate_min: 50
+    proposals_max: 10
+    client_hires_min: 1
+    sort: recency
+    limit: 10
+  # What Upwork recommends for your profile, and its latest jobs.
+  - name: best-match
+    action: smart_search
+    mode: best_match
+    pages: 1
+    limit: 10
+  - name: recent-feed
+    action: smart_search
+    mode: most_recent
+    days_posted: 3
+    pages: 1
+    limit: 10
+  # Reputation lane: small jobs, to earn the first reviews.
+  - name: lane-small-fix
+    lane: reputation
+    query: small website fix
+    experience_level: entry_level
+    job_type: fixed
+    budget_min: 100
+    budget_max: 300
+    proposals_max: 10
+    sort: recency
+    limit: 10
+
+# Other portals. A portal without its block is off.
+sources:
+  hn:
+    enabled: true
+    threads: [hiring, freelancer]
+    contract_only: true
+    max_age_hours: 720
+    max_new_per_run: 15
+  wwr:
+    enabled: true
+    feeds:
+      - https://weworkremotely.com/categories/remote-back-end-programming-jobs.rss
+      - https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss
+    contract_only: true
+    max_age_hours: 336
+    max_new_per_run: 15
+  himalayas:
+    enabled: true
+    queries: [javascript, python]
+    max_age_hours: 72
+    max_new_per_run: 15
+  jobicy:
+    enabled: true
+    contract_only: true
+    max_age_hours: 72
+    max_new_per_run: 15
+  pythonorg: # Python jobs only
+    enabled: true
+    contract_only: true
+    max_new_per_run: 15
+  workingnomads:
+    enabled: true
+    categories: [development]
+    contract_only: true
+    max_per_company: 2
+    max_age_hours: 168
+    max_new_per_run: 15
+  freelancer:
+    enabled: true
+    bids_enabled: false # true lets Ronin send bids (freelancer.env)
+    queries: [javascript, python]
+    limit: 20
+    min_fixed_usd: 1000
+    min_hourly_usd: 50
+    max_bids: 40
+    bids_per_day: 2
+    bids_per_month: 6
+    max_new_per_run: 15

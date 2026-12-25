@@ -1,0 +1,38 @@
+{
+  "jobs": [
+    {
+      "id": 900101,
+      "url": "https://jobicy.com/jobs/900101-recipe-translator-tooling-developer",
+      "jobTitle": "Recipe Translator - Tooling Developer",
+      "jobType": [
+        "Contract"
+      ],
+      "jobTypeSlugs": [
+        "contract"
+      ],
+      "jobDescription": "<p>Six weeks of paid work on the scripts that turn our Danish recipes into English ones. </p>\n<p><strong>About the project </strong></p>",
+      "pubDate": "2026-12-14T08:00:00+00:00",
+      "salaryMin": 70,
+      "salaryMax": 85,
+      "salaryCurrency": "USD",
+      "salaryPeriod": "hourly"
+    },
+    {
+      "id": 900102,
+      "url": "https://jobicy.com/jobs/900102-ferry-timetable-engineer",
+      "jobTitle": "Example Ferries - Timetable Engineer",
+      "jobType": [
+        "Contract"
+      ],
+      "jobTypeSlugs": [
+        "contract"
+      ],
+      "jobDescription": "<h3><strong>About </strong><a href=\"https://ferries.example/about\" rel=\"nofollow ugc noopener\" target=\"_blank\"><strong>Example Ferries</strong></a></h3>\n<p>We run four small boats between islands and publish their timetable as open data.</p>\n<p>The team is five people. You would own the program that rebuilds the timetable when the weather changes.</p>",
+      "pubDate": "2026-12-14T16:30:00+00:00",
+      "salaryMin": 48000,
+      "salaryMax": 54000,
+      "salaryCurrency": "USD",
+      "salaryPeriod": "yearly"
+    }
+  ]
+}

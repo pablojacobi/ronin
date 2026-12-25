@@ -1,0 +1,22 @@
+# Settings of `uv run ronin demo`. Its first run copies this file to
+# ~/.config/ronin-demo/ronin.yaml: put your Telegram chat id there.
+# The demo always runs as live, but everything it talks to is fake except your bot.
+config_version: 2
+mode: live
+timezone: UTC
+# A made-up owner, the same as in profile.md.
+owner:
+  role: desarrollo backend e IA
+  core_stack: [Python, PostgreSQL, integraciones de API]
+  letter_language: inglés
+  languages: [español, inglés]
+# The demo is always in English.
+ui_language: en
+# The demo does not search on a schedule: send /demo to get the cards.
+search_interval_minutes: 45
+# Your numeric Telegram chat id. Replace the example: with it the demo does not start.
+telegram_chat_id: 123456789
+proposal:
+  # In the demo nothing is sent by itself: you tap each step.
+  auto_send: false
+  prepare_priority: false

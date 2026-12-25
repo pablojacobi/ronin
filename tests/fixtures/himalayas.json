@@ -1,0 +1,28 @@
+{
+  "jobs": [
+    {
+      "title": "Library Catalogue Developer - REMOTE",
+      "employmentType": "Contractor",
+      "minSalary": 55,
+      "maxSalary": 95,
+      "salaryPeriod": "hourly",
+      "currency": "USD",
+      "description": "<p>Example Library lends books by post and needs someone to tidy its catalogue service.</p><p>You will merge duplicate records, write the import tests and document how a new branch is added.</p>",
+      "pubDate": 1797206400,
+      "applicationLink": "https://himalayas.app/companies/example-library/jobs/catalogue-developer-remote?utm_source=api",
+      "guid": "https://himalayas.app/companies/example-library/jobs/catalogue-developer-remote"
+    },
+    {
+      "title": "Firmware Engineer - Greenhouse Sensors  - C on Linux - Fully remote",
+      "employmentType": "Contractor",
+      "minSalary": 42000,
+      "maxSalary": 58000,
+      "salaryPeriod": "annual",
+      "currency": "EUR",
+      "description": "<p>Example Greenhouses builds the sensors that open the windows when the tomatoes get too warm.</p><h3>What You\u2019ll Do</h3><p>As the <strong>second engineer</strong> you will keep the sensor firmware \u2018boring\u2019: small releases, a test bench and a clear changelog.</p>",
+      "pubDate": 1797292800,
+      "applicationLink": "https://himalayas.app/companies/example-greenhouses/jobs/firmware-engineer-sensors?utm_source=api",
+      "guid": "https://himalayas.app/companies/example-greenhouses/jobs/firmware-engineer-sensors"
+    }
+  ]
+}

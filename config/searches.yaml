@@ -1,0 +1,69 @@
+# Example searches.yaml. `uv run ronin setup` writes yours in <config_dir>/searches.yaml; copy
+# from here what you want to add. Every key and its default: docs/configuration.md
+# A complete file for a software freelancer: examples/searches/software.yaml
+#
+# As it is, this file searches nothing. Replace the <placeholders> before you uncomment
+# a line: they stand for the words of your own trade.
+
+# Applied to every entry of `searches`, unless the entry says otherwise.
+defaults:
+  verified_payment_only: true
+  proposals_max: 30
+
+# Saved searches. An entry without `portal:` is for Upwork.
+searches: []
+#  - name: my-skill-hourly      # shown in the summary of each search
+#    query: "<your keywords>"   # or `title:`, never both
+#    job_type: hourly
+#    rate_min: 30
+#    sort: recency
+#    limit: 10
+#  - name: my-skill-fixed
+#    query: "<your keywords>"
+#    job_type: fixed
+#    budget_min: 300
+#    sort: recency
+#    limit: 10
+#  - name: best-match           # what Upwork recommends for your profile
+#    action: smart_search
+#    mode: best_match           # best_match | most_recent
+#    limit: 10
+
+# Every other portal is off until it has `enabled: true`. `uv run ronin portals` lists them.
+sources: {}
+#  hn:                          # monthly threads of Hacker News
+#    enabled: true
+#    threads: [hiring, freelancer]
+#    contract_only: true
+#    max_age_hours: 720
+#  wwr:                         # without `feeds` it reads software development only
+#    enabled: true
+#    feeds: ["https://weworkremotely.com/categories/<category>.rss"]
+#    max_age_hours: 336
+#  himalayas:                   # without `queries` it searches software terms
+#    enabled: true
+#    queries: ["<keyword>", "<keyword>"]
+#    max_age_hours: 72
+#  jobicy:
+#    enabled: true
+#    max_age_hours: 72
+#  pythonorg:                   # Python jobs only
+#    enabled: true
+#  workingnomads:
+#    enabled: true
+#    categories: ["<category>"] # without it, all of them
+#    max_per_company: 2
+#    max_age_hours: 168
+#  contractsfinder:             # public contracts of the United Kingdom, in English
+#    enabled: true
+#    keywords: ["<keyword>"]    # without it, services of every trade
+#    max_value_gbp: 50000       # total value; 0 is no maximum
+#    max_age_hours: 336
+#  freelancer:                  # without `queries` it searches software terms
+#    enabled: true
+#    queries: ["<keyword>", "<keyword>"]
+#    min_fixed_usd: 500
+#    min_hourly_usd: 45
+#    bids_enabled: false        # true lets Ronin send bids (freelancer.env)
+#    bids_per_day: 2
+#    bids_per_month: 6

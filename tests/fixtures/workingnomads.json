@@ -1,0 +1,91 @@
+[
+  {
+    "title": "Senior Python Developer",
+    "company_name": "Example Crew",
+    "category_name": "Development",
+    "description": "<p>Example Crew matches programmers with museums. Contract: each match is a contract of three to six months.</p>",
+    "tags": "python, fastapi, postgres",
+    "location": "Europe/LatAm/APAC",
+    "url": "https://www.workingnomads.com/job/go/201/?utm_source=feed",
+    "pub_date": "2026-12-15T09:30:00-05:00"
+  },
+  {
+    "title": "Senior React Developer",
+    "company_name": "Example Crew",
+    "category_name": "Development",
+    "description": "<p>Contracting work on the ticket desk of a museum network, one screen at a time.</p>",
+    "tags": "react, typescript",
+    "location": "Europe/LatAm/APAC",
+    "url": "https://www.workingnomads.com/job/go/202/",
+    "pub_date": "2026-12-15T11:00:00-05:00"
+  },
+  {
+    "title": "DevOps Engineer",
+    "company_name": "Example Crew",
+    "category_name": "Development",
+    "description": "<p>Contract: keep the servers of six small museums patched and backed up.</p>",
+    "tags": "devops, aws, kubernetes",
+    "location": "Europe/LatAm/APAC",
+    "url": "https://www.workingnomads.com/job/go/203/",
+    "pub_date": "2026-12-14T16:45:00-05:00"
+  },
+  {
+    "title": "Freelance Django Consultant",
+    "company_name": "Consultora",
+    "category_name": "Development",
+    "description": "<p>Part-time freelance support for an existing Django app.</p>",
+    "tags": "django, python",
+    "location": "LatAm",
+    "url": "https://www.workingnomads.com/job/go/204/",
+    "pub_date": "2026-12-13T12:00:00+01:00"
+  },
+  {
+    "title": "Freelance Django Consultant (duplicado)",
+    "company_name": "Consultora",
+    "category_name": "Development",
+    "description": "<p>Part-time freelance support for a Django app.</p>",
+    "tags": "django, python",
+    "location": "LatAm",
+    "url": "https://www.workingnomads.com/job/go/204/?utm_source=feed",
+    "pub_date": "2026-12-13T12:00:00+01:00"
+  },
+  {
+    "title": "Growth Marketing Manager",
+    "company_name": "Acme",
+    "category_name": "Marketing",
+    "description": "<p>Contract role leading paid acquisition campaigns.</p>",
+    "tags": "marketing",
+    "location": "Remote",
+    "url": "https://www.workingnomads.com/job/go/205/",
+    "pub_date": "2026-12-14T10:00:00+01:00"
+  },
+  {
+    "title": "Full-time Backend Engineer",
+    "company_name": "Permanente",
+    "category_name": "Development",
+    "description": "<p>A permanent full-time position building internal services. No agencies.</p>",
+    "tags": "python, django",
+    "location": "Remote",
+    "url": "https://www.workingnomads.com/job/go/206/",
+    "pub_date": "2026-12-14T08:00:00+01:00"
+  },
+  {
+    "title": "Old Contract Role",
+    "company_name": "Vieja",
+    "category_name": "development",
+    "description": "<p>Contract work from earlier this year.</p>",
+    "tags": "python",
+    "location": "Remote",
+    "url": "https://www.workingnomads.com/job/go/207/",
+    "pub_date": "2026-01-02T12:00:00+00:00"
+  },
+  {
+    "title": "Contract role without url",
+    "company_name": "Sin URL",
+    "category_name": "Development",
+    "description": "<p>Contract work.</p>",
+    "tags": "python",
+    "location": "Remote",
+    "pub_date": "2026-12-12T12:00:00+01:00"
+  }
+]

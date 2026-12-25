@@ -1,0 +1,509 @@
+{
+  "uri": "https://www.contractsfinder.service.gov.uk/Published/Notices/OCDS/Search",
+  "version": "1.1",
+  "publishedDate": "2026-12-24T08:00:00Z",
+  "publisher": {
+    "name": "Invented Publisher"
+  },
+  "license": "http://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+  "releases": [
+    {
+      "ocid": "ocds-inventado-1",
+      "id": "00000001-aaaa-4bbb-8ccc-000000000001-100001",
+      "language": "en",
+      "date": "2026-12-21T10:00:00Z",
+      "tag": [
+        "tender"
+      ],
+      "initiationType": "tender",
+      "tender": {
+        "id": "INV-1",
+        "title": "Translation of lighthouse leaflets",
+        "description": "Twelve leaflets into three languages.\r\nAsk at leaflets@council.test before the closing date.",
+        "datePublished": "2026-12-21T10:00:00Z",
+        "status": "active",
+        "classification": {
+          "scheme": "CPV",
+          "id": "79500000"
+        },
+        "items": [
+          {
+            "id": "1",
+            "deliveryAddresses": [
+              {
+                "region": "Invented Region",
+                "countryName": "United Kingdom"
+              }
+            ]
+          }
+        ],
+        "value": {
+          "amount": 18000,
+          "currency": "GBP"
+        },
+        "procurementMethod": "open",
+        "tenderPeriod": {
+          "endDate": "2027-01-15T12:00:00Z"
+        },
+        "suitability": {
+          "sme": true,
+          "vcse": false
+        },
+        "mainProcurementCategory": "services",
+        "documents": [
+          {
+            "id": "1",
+            "documentType": "tenderNotice",
+            "description": "Notice",
+            "url": "https://www.contractsfinder.service.gov.uk/Notice/00000001-aaaa-4bbb-8ccc-000000000001",
+            "format": "text/html",
+            "language": "en"
+          }
+        ]
+      },
+      "parties": [
+        {
+          "id": "INV-ORG-1",
+          "name": "Invented Council",
+          "contactPoint": {
+            "email": "buyer@council.test"
+          },
+          "roles": [
+            "buyer"
+          ]
+        }
+      ],
+      "buyer": {
+        "id": "INV-ORG-1",
+        "name": "Invented Council"
+      }
+    },
+    {
+      "ocid": "ocds-inventado-1",
+      "id": "00000001-aaaa-4bbb-8ccc-000000000001-100001",
+      "language": "en",
+      "date": "2026-12-21T10:00:00Z",
+      "tag": [
+        "tenderAmendment"
+      ],
+      "initiationType": "tender",
+      "tender": {
+        "id": "INV-1",
+        "title": "Translation of lighthouse leaflets",
+        "description": "Older text.",
+        "datePublished": "2026-12-21T10:00:00Z",
+        "status": "active",
+        "classification": {
+          "scheme": "CPV",
+          "id": "79500000"
+        },
+        "items": [
+          {
+            "id": "1",
+            "deliveryAddresses": [
+              {
+                "region": "Invented Region",
+                "countryName": "United Kingdom"
+              }
+            ]
+          }
+        ],
+        "value": {
+          "amount": 18000,
+          "currency": "GBP"
+        },
+        "procurementMethod": "open",
+        "tenderPeriod": {
+          "endDate": "2027-01-15T12:00:00Z"
+        },
+        "suitability": {
+          "sme": true,
+          "vcse": false
+        },
+        "mainProcurementCategory": "services",
+        "documents": [
+          {
+            "id": "1",
+            "documentType": "tenderNotice",
+            "description": "Notice",
+            "url": "https://www.contractsfinder.service.gov.uk/Notice/00000001-aaaa-4bbb-8ccc-000000000001",
+            "format": "text/html",
+            "language": "en"
+          }
+        ]
+      },
+      "parties": [
+        {
+          "id": "INV-ORG-1",
+          "name": "Invented Council",
+          "contactPoint": {
+            "email": "buyer@council.test"
+          },
+          "roles": [
+            "buyer"
+          ]
+        }
+      ],
+      "buyer": {
+        "id": "INV-ORG-1",
+        "name": "Invented Council"
+      }
+    },
+    {
+      "ocid": "ocds-inventado-2",
+      "id": "00000002-aaaa-4bbb-8ccc-000000000002-100002",
+      "language": "en",
+      "date": "2026-12-21T10:00:00Z",
+      "tag": [
+        "tender"
+      ],
+      "initiationType": "tender",
+      "tender": {
+        "id": "INV-2",
+        "title": "Photographs of invented bridges",
+        "description": "Forty photographs & captions.",
+        "datePublished": "2026-12-21T10:00:00Z",
+        "status": "active",
+        "classification": {
+          "scheme": "CPV",
+          "id": "79500000"
+        },
+        "items": [
+          {
+            "id": "1",
+            "deliveryAddresses": [
+              {
+                "region": "Invented Region",
+                "countryName": "United Kingdom"
+              }
+            ]
+          }
+        ],
+        "value": {
+          "amount": 1,
+          "currency": "GBP"
+        },
+        "procurementMethod": "open",
+        "tenderPeriod": {
+          "endDate": "2027-01-15T12:00:00Z"
+        },
+        "suitability": {
+          "sme": true,
+          "vcse": false
+        },
+        "mainProcurementCategory": "services",
+        "documents": [
+          {
+            "id": "1",
+            "documentType": "tenderNotice",
+            "description": "Notice",
+            "url": "https://www.contractsfinder.service.gov.uk/Notice/00000002-aaaa-4bbb-8ccc-000000000002",
+            "format": "text/html",
+            "language": "en"
+          }
+        ]
+      },
+      "parties": [
+        {
+          "id": "INV-ORG-2",
+          "name": "Invented Council",
+          "contactPoint": {
+            "email": "buyer@council.test"
+          },
+          "roles": [
+            "buyer"
+          ]
+        }
+      ],
+      "buyer": {
+        "id": "INV-ORG-2",
+        "name": "Invented Council"
+      }
+    },
+    {
+      "ocid": "ocds-inventado-3",
+      "id": "00000003-aaaa-4bbb-8ccc-000000000003-100003",
+      "language": "en",
+      "date": "2026-12-21T10:00:00Z",
+      "tag": [
+        "tender"
+      ],
+      "initiationType": "tender",
+      "tender": {
+        "id": "INV-3",
+        "title": "Running a fleet of imaginary trams",
+        "description": "Ten years of trams.",
+        "datePublished": "2026-12-21T10:00:00Z",
+        "status": "active",
+        "classification": {
+          "scheme": "CPV",
+          "id": "79500000"
+        },
+        "items": [
+          {
+            "id": "1",
+            "deliveryAddresses": [
+              {
+                "region": "Invented Region",
+                "countryName": "United Kingdom"
+              }
+            ]
+          }
+        ],
+        "value": {
+          "amount": 9000000,
+          "currency": "GBP"
+        },
+        "procurementMethod": "open",
+        "tenderPeriod": {
+          "endDate": "2027-01-15T12:00:00Z"
+        },
+        "suitability": {
+          "sme": true,
+          "vcse": false
+        },
+        "mainProcurementCategory": "services",
+        "documents": [
+          {
+            "id": "1",
+            "documentType": "tenderNotice",
+            "description": "Notice",
+            "url": "https://www.contractsfinder.service.gov.uk/Notice/00000003-aaaa-4bbb-8ccc-000000000003",
+            "format": "text/html",
+            "language": "en"
+          }
+        ]
+      },
+      "parties": [
+        {
+          "id": "INV-ORG-3",
+          "name": "Invented Council",
+          "contactPoint": {
+            "email": "buyer@council.test"
+          },
+          "roles": [
+            "buyer"
+          ]
+        }
+      ],
+      "buyer": {
+        "id": "INV-ORG-3",
+        "name": "Invented Council"
+      }
+    },
+    {
+      "ocid": "ocds-inventado-4",
+      "id": "00000004-aaaa-4bbb-8ccc-000000000004-100004",
+      "language": "en",
+      "date": "2026-12-21T10:00:00Z",
+      "tag": [
+        "tender"
+      ],
+      "initiationType": "tender",
+      "tender": {
+        "id": "INV-4",
+        "title": "Purchase of paper umbrellas",
+        "description": "Umbrellas.",
+        "datePublished": "2026-12-21T10:00:00Z",
+        "status": "active",
+        "classification": {
+          "scheme": "CPV",
+          "id": "79500000"
+        },
+        "items": [
+          {
+            "id": "1",
+            "deliveryAddresses": [
+              {
+                "region": "Invented Region",
+                "countryName": "United Kingdom"
+              }
+            ]
+          }
+        ],
+        "value": {
+          "amount": 900,
+          "currency": "GBP"
+        },
+        "procurementMethod": "open",
+        "tenderPeriod": {
+          "endDate": "2027-01-15T12:00:00Z"
+        },
+        "suitability": {
+          "sme": true,
+          "vcse": false
+        },
+        "mainProcurementCategory": "goods",
+        "documents": [
+          {
+            "id": "1",
+            "documentType": "tenderNotice",
+            "description": "Notice",
+            "url": "https://www.contractsfinder.service.gov.uk/Notice/00000004-aaaa-4bbb-8ccc-000000000004",
+            "format": "text/html",
+            "language": "en"
+          }
+        ]
+      },
+      "parties": [
+        {
+          "id": "INV-ORG-4",
+          "name": "Invented Council",
+          "contactPoint": {
+            "email": "buyer@council.test"
+          },
+          "roles": [
+            "buyer"
+          ]
+        }
+      ],
+      "buyer": {
+        "id": "INV-ORG-4",
+        "name": "Invented Council"
+      }
+    },
+    {
+      "ocid": "ocds-inventado-5",
+      "id": "00000005-aaaa-4bbb-8ccc-000000000005-100005",
+      "language": "en",
+      "date": "2026-12-21T10:00:00Z",
+      "tag": [
+        "tender"
+      ],
+      "initiationType": "tender",
+      "tender": {
+        "id": "INV-5",
+        "title": "Proofreading of a soup guide",
+        "description": "Closed.",
+        "datePublished": "2026-12-21T10:00:00Z",
+        "status": "active",
+        "classification": {
+          "scheme": "CPV",
+          "id": "79500000"
+        },
+        "items": [
+          {
+            "id": "1",
+            "deliveryAddresses": [
+              {
+                "region": "Invented Region",
+                "countryName": "United Kingdom"
+              }
+            ]
+          }
+        ],
+        "value": {
+          "amount": 700,
+          "currency": "GBP"
+        },
+        "procurementMethod": "open",
+        "tenderPeriod": {
+          "endDate": "2026-12-01T12:00:00Z"
+        },
+        "suitability": {
+          "sme": true,
+          "vcse": false
+        },
+        "mainProcurementCategory": "services",
+        "documents": [
+          {
+            "id": "1",
+            "documentType": "tenderNotice",
+            "description": "Notice",
+            "url": "https://www.contractsfinder.service.gov.uk/Notice/00000005-aaaa-4bbb-8ccc-000000000005",
+            "format": "text/html",
+            "language": "en"
+          }
+        ]
+      },
+      "parties": [
+        {
+          "id": "INV-ORG-5",
+          "name": "Invented Council",
+          "contactPoint": {
+            "email": "buyer@council.test"
+          },
+          "roles": [
+            "buyer"
+          ]
+        }
+      ],
+      "buyer": {
+        "id": "INV-ORG-5",
+        "name": "Invented Council"
+      }
+    },
+    {
+      "ocid": "ocds-inventado-6",
+      "id": "00000006-aaaa-4bbb-8ccc-000000000006-100006",
+      "language": "en",
+      "date": "2026-12-21T10:00:00Z",
+      "tag": [
+        "tender"
+      ],
+      "initiationType": "tender",
+      "tender": {
+        "id": "INV-6",
+        "title": "National puppet programme",
+        "description": "Large suppliers only.",
+        "datePublished": "2026-12-21T10:00:00Z",
+        "status": "active",
+        "classification": {
+          "scheme": "CPV",
+          "id": "79500000"
+        },
+        "items": [
+          {
+            "id": "1",
+            "deliveryAddresses": [
+              {
+                "region": "Invented Region",
+                "countryName": "United Kingdom"
+              }
+            ]
+          }
+        ],
+        "value": {
+          "amount": 20000,
+          "currency": "GBP"
+        },
+        "procurementMethod": "open",
+        "tenderPeriod": {
+          "endDate": "2027-01-15T12:00:00Z"
+        },
+        "suitability": {
+          "sme": false,
+          "vcse": false
+        },
+        "mainProcurementCategory": "services",
+        "documents": [
+          {
+            "id": "1",
+            "documentType": "tenderNotice",
+            "description": "Notice",
+            "url": "https://www.contractsfinder.service.gov.uk/Notice/00000006-aaaa-4bbb-8ccc-000000000006",
+            "format": "text/html",
+            "language": "en"
+          }
+        ]
+      },
+      "parties": [
+        {
+          "id": "INV-ORG-6",
+          "name": "Invented Council",
+          "contactPoint": {
+            "email": "buyer@council.test"
+          },
+          "roles": [
+            "buyer"
+          ]
+        }
+      ],
+      "buyer": {
+        "id": "INV-ORG-6",
+        "name": "Invented Council"
+      }
+    }
+  ],
+  "links": {}
+}
