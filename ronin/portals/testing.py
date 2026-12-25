@@ -37,6 +37,7 @@ _CLASS_METHODS = (
     "validate_config",
     "amount",
     "draft_meta",
+    "other_job_ids",
     "preview_lines",
     "starter_searches",
     "session_status",

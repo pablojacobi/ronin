@@ -393,7 +393,7 @@ class OutcomesMixin:
     def _record_outcome(self, source: str, item: dict[str, Any]) -> bool:
         """Guarda el estado de una propuesta. True si es una oferta o un contrato."""
         job_id = item.get("job_id")
-        lead = self.db.find_lead(source, job_id) if job_id else None
+        lead = self.known_lead(source, job_id) if job_id else None
         if lead is None:
             return False
         changed = False

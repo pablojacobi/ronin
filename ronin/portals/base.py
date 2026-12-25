@@ -478,6 +478,16 @@ class Portal:
         """
         return {}
 
+    @classmethod
+    def other_job_ids(cls, job_id: str) -> Sequence[str]:
+        """Las otras formas en que el sitio puede escribir el id de ese aviso.
+
+        Es para un sitio que da el mismo aviso con más de un id: el núcleo busca el
+        lead por todas y no crea otro. Son pocas y salen del id, sin red. Si falla, da
+        más de 50 o una de más de 200 caracteres, solo se busca el id recibido.
+        """
+        return ()
+
     def notice(self, exc: PortalError) -> Notice | None:
         """Qué decirle al dueño, una sola vez, si `exc` necesita que haga algo."""
         if not isinstance(exc, PortalAuthNeeded):

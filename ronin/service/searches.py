@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import datetime
 from functools import partial
 from typing import Any
 
 from ..config import searches_of
-from ..db import Database
 from ..jobs import proposal_lower_bound
 from ..models import Lead
 from ..portals.base import (
@@ -120,11 +119,13 @@ def _counts_toward_cap(lead: Lead) -> bool:
     return lead.score is not None and lead.status != "error"
 
 
-def _unseen_jobs(db: Database, source: str, jobs: list[dict]) -> int:
+def _unseen_jobs(
+    find: Callable[[str, str], Lead | None], source: str, jobs: list[dict]
+) -> int:
     pending = 0
     for raw in jobs:
         job_id = str(raw.get("id") or raw.get("job_id") or "")
-        existing = db.find_lead(source, job_id) if job_id else None
+        existing = find(source, job_id) if job_id else None
         if existing is None or existing.status == "new":
             pending += 1
     return pending
@@ -134,13 +135,13 @@ class SearchesMixin:
     def _failed_at(self, source: str, raw: dict) -> int:
         """Cuándo falló al puntuar un aviso en espera, o -1. Ordena los reintentos."""
         job_id = str(raw.get("id") or raw.get("job_id") or "")
-        lead = self.db.find_lead(source, job_id) if job_id else None
+        lead = self.known_lead(source, job_id) if job_id else None
         if lead is None or lead.status != "new":
             return -1
         return (lead.meta.get("score_retry") or {}).get("failed_at", -1)
 
     def _only_retries(self, source: str, rows: Sequence[RawJob]) -> bool:
-        waiting = [row for row in rows if _unseen_jobs(self.db, source, [row])]
+        waiting = [row for row in rows if _unseen_jobs(self.known_lead, source, [row])]
         return bool(waiting) and all(
             self._failed_at(source, row) >= 0 for row in waiting
         )
@@ -463,7 +464,7 @@ class SearchesMixin:
         jobs = sorted(jobs, key=partial(self._failed_at, name))
         for index, raw in enumerate(jobs):
             job_id = str(raw.get("id") or "")
-            existing = self.db.find_lead(name, job_id) if job_id else None
+            existing = self.known_lead(name, job_id) if job_id else None
             if existing is not None and existing.status != "new":
                 stats.seen += 1
                 continue
@@ -490,7 +491,7 @@ class SearchesMixin:
             if existing is None and _counts_toward_cap(lead):
                 scored += 1
             if stats.llm_down:
-                stats.pending += _unseen_jobs(self.db, name, jobs[index + 1 :])
+                stats.pending += _unseen_jobs(self.known_lead, name, jobs[index + 1 :])
                 break
         return leads, stats
 
@@ -642,14 +643,14 @@ class SearchesMixin:
                 # Ni leer el detalle: gastaría cuota del portal sin poder puntuar.
                 rest = ordered[index:]
                 stats.found += len(rest)
-                stats.pending += _unseen_jobs(self.db, source, rest)
+                stats.pending += _unseen_jobs(self.known_lead, source, rest)
                 break
             stats.found += 1
             job_id = str(row.get("id") or row.get("job_id") or "")
             if not job_id:
                 stats.seen += 1
                 continue
-            existing = self.db.find_lead(source, job_id)
+            existing = self.known_lead(source, job_id)
             if existing is not None and existing.meta.get("invited"):
                 stats.seen += 1
                 continue
@@ -673,7 +674,7 @@ class SearchesMixin:
             except (PortalAuthNeeded, PortalRateLimited):
                 raise
             except PortalJobClosed:
-                existing = self.db.find_lead(source, job_id)
+                existing = self.known_lead(source, job_id)
                 if existing is None:
                     existing = Lead(
                         id=None,

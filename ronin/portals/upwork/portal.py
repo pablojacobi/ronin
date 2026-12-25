@@ -40,7 +40,7 @@ from .oauth import (
     stored_access_token,
     token_status_line,
 )
-from .records import invitation_pages, invited_job, outcome_pages
+from .records import invitation_pages, invited_job, other_job_ids, outcome_pages
 from .searches import (
     DAILY_BUDGET,
     PAGE_LIMIT,
@@ -99,6 +99,10 @@ class Upwork(Portal):
         if command("login upwork") in line:
             return False, line, "upwork: no refresh token"
         return True, line, "upwork: session saved"
+
+    @classmethod
+    def other_job_ids(cls, job_id: str) -> Sequence[str]:
+        return other_job_ids(job_id)
 
     @property
     def client(self) -> UpworkClient:

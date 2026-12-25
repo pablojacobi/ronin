@@ -81,9 +81,13 @@ class IngestMixin:
         if not job["job_id"]:
             raise ServiceError(self._t("el job no tiene id", "the job has no id"))
         traits = self.portals.traits(source)
-        existing = self.db.find_lead(source, job["job_id"])
+        known = self._leads_of_job(source, job["job_id"])
+        existing = known[0] if known else None
         if existing is not None and existing.status not in {"new", "error"}:
             return existing
+        # Una invitación lo sigue siendo aunque el aviso llegue de nuevo por otra vía.
+        inherited = not invited and any(lead.meta.get("invited") for lead in known)
+        invited = invited or inherited
         is_new_lead = existing is None
         if is_new_lead:
             lead = Lead(
@@ -109,6 +113,8 @@ class IngestMixin:
         if found_email:
             lead.contact_email = found_email.lower()
         retry = lead.meta.get("score_retry") if lead.status == "new" else None
+        invitation_uid = invitation_uid or lead.meta.get("invitation_uid")
+        waiting = inherited or lead.meta.get("invitation_waiting")
         lead.meta = {"job": self._meta_job(job), "payment_verified": payment_verified}
         if self._portal_checks(source):
             lead.meta["job"]["stated_counts"] = stated_counts(raw)
@@ -116,6 +122,9 @@ class IngestMixin:
             lead.meta["score_retry"] = retry
         if invited:
             lead.meta["invited"] = True
+        if waiting:
+            # Si ahora falla, la próxima vuelta de invitaciones saca la tarjeta.
+            lead.meta["invitation_waiting"] = True
         if invitation_uid:
             lead.meta["invitation_uid"] = invitation_uid
         if search_name:
@@ -353,6 +362,7 @@ class IngestMixin:
                     lead.charged_amount,
                     spanish=self._letter_in_spanish(lead),
                 )
+            lead.meta.pop("invitation_waiting", None)
             self.db.set_status(lead, "carded")
             if stats is not None:
                 stats.carded += 1

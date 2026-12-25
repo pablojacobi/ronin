@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -473,11 +474,22 @@ class Database:
         return _row_to_lead(row) if row else None
 
     def find_lead(self, source: str, job_id: str) -> Lead | None:
+        """El lead con ese id tal cual. Para saber si un aviso ya se conoce está
+        `known_lead()` del servicio, que también mira sus otros ids."""
         row = self.connection.execute(
             "SELECT * FROM leads WHERE source=? AND job_id=?",
             (source, job_id),
         ).fetchone()
         return _row_to_lead(row) if row else None
+
+    def find_leads(self, source: str, job_ids: Sequence[str]) -> list[Lead]:
+        """Los leads de esa fuente con alguno de esos ids, por el índice único."""
+        marks = ", ".join("?" * len(job_ids))
+        rows = self.connection.execute(
+            f"SELECT * FROM leads WHERE source=? AND job_id IN ({marks}) ORDER BY id",
+            (source, *job_ids),
+        ).fetchall()
+        return [_row_to_lead(row) for row in rows]
 
     def list_leads(
         self, status: str | None = None, decision: str | None = None
@@ -566,6 +578,7 @@ class Database:
             # Una invitación se responde; no se postula ni se vuelve a avisar.
             "invited",
             "invite_card_pending",
+            "invitation_waiting",
             # Cuándo falló al puntuar y cuántas veces, de un aviso que sigue en espera.
             "score_retry",
             # De un envío en duda: cuándo se buscó y si ya se avisó que sigue así.

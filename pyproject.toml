@@ -1,6 +1,6 @@
 [project]
 name = "ronin"
-version = "0.1.0"
+version = "0.1.1"
 description = "Finds freelance work on several portals, scores it, drafts the proposal and leaves the decision to you in Telegram"
 readme = "README.md"
 license = "MIT"

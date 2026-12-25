@@ -162,7 +162,7 @@ db.executemany("INSERT INTO t VALUES(?, ?)", [(n, "x" * 500) for n in range(4000
 db.commit()
 print("ready", flush=True)
 done = 0
-while not select.select([sys.stdin], [], [], 0.03)[0]:
+while not select.select([sys.stdin], [], [], 0.5)[0]:
     # Siempre de a dos: una copia con un número impar está cortada.
     db.executemany("INSERT INTO t VALUES(?, ?)", [(done, "y" * 500)] * 2)
     db.commit()

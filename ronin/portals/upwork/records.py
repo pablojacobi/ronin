@@ -61,6 +61,13 @@ def bare_job_id(job_id: str) -> str:
     return re.sub(r"^~0\d(?=.)", "", job_id)
 
 
+def other_job_ids(job_id: str) -> list[str]:
+    """Los demás ids que `bare_job_id` da por el mismo aviso."""
+    bare = bare_job_id(job_id)
+    forms = (bare, *(f"~0{digit}{bare}" for digit in range(10)))
+    return [form for form in forms if form != job_id and bare_job_id(form) == bare]
+
+
 def is_for_job(item: dict, job_id: str) -> bool:
     """Si una propuesta o una invitación es de ese aviso."""
     return bare_job_id(job_id_of(item) or "") == bare_job_id(job_id)

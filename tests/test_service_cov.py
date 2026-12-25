@@ -199,7 +199,7 @@ def test_unseen_jobs_counts_missing_new_and_non_new(env) -> None:
     env.db.add_lead(fresh)
 
     jobs = [{"id": "seen"}, {"id": "fresh"}, {"id": "missing"}, {"title": "no id"}]
-    assert _unseen_jobs(env.db, "hn", jobs) == 3
+    assert _unseen_jobs(env.service.known_lead, "hn", jobs) == 3
 
 
 def test_json_safe_serialises_unknown_values_and_containers() -> None:

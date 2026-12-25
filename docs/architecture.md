@@ -111,11 +111,20 @@ Upwork search of three pages, about 40 minutes with a turn of 90 seconds before 
 answers and network retries. The cap is for a call that hangs, so a portal should set shorter
 timeouts of its own. The methods of `SUBMIT` have the limits described under "Sending".
 
-Two class methods have a neutral default and need no capability: `amount(...)`, the price of
+Two class methods about the draft have a neutral default and need no capability: `amount(...)`, the price of
 a proposal, and `draft_meta(job, estimated_hours)`, what is stored in `lead.meta` with the
 draft. The card shows `period_days` and `bid_count` when they are there. If one of them
 fails, gives something that cannot be stored or uses a key of the core (`CORE_META_KEYS`),
 that part is left out, the card says so and the lead is never sent automatically.
+
+`other_job_ids(job_id)` is for a site that writes the id of one posting in more than one way, as
+Upwork does. It is a class method that returns the other forms: a few, worked out from the id,
+without network. The core looks for the lead under all of them, so a search, an invitation or an
+outcome finds the lead that exists and does not create a second one. By default there are none. If it
+fails, gives more than 50 forms, one longer than 200 characters or one that is not valid UTF-8, only
+the id received is looked up. When a posting already has two leads, the one sent or being sent comes
+first, then the most advanced one. An invitation gives one card, and then no lead of that posting can
+be used to apply.
 
 ### Saved searches
 
@@ -484,7 +493,7 @@ the unit of the table, and leave out the others:
 
 In the portal's tests, use `contract_problems` and `make_context` from `ronin.portals.testing`.
 `contract_problems(AcmePortal)` has to return an empty list. It reports reserved names and keys, methods that should or should not be async,
-and a `validate_config`, `amount`, `draft_meta` or `preview_lines` that is not a
+and a `validate_config`, `amount`, `draft_meta`, `preview_lines` or `other_job_ids` that is not a
 `classmethod` or `staticmethod`: the core calls those on the class.
 `make_context(AcmePortal, transport=...)` builds a context that refuses
 any real request.

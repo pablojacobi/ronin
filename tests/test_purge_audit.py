@@ -69,6 +69,7 @@ async def test_an_invited_lead_is_still_not_sent_as_a_proposal(
     seen = _spy_preview(live, monkeypatch)
     lead = await live.service.ingest_job(job_raw(), source="upwork", invited=True)
     lead.meta["invite_card_pending"] = True
+    lead.meta["invitation_waiting"] = True
     live.db.update_lead(lead)
     _purge(live)
 
@@ -76,6 +77,7 @@ async def test_an_invited_lead_is_still_not_sent_as_a_proposal(
     assert seen == []
     assert "Responde la invitación" in live.notifier.messages[-1]
     assert live.db.get_lead(lead.id).meta["invite_card_pending"] is True
+    assert live.db.get_lead(lead.id).meta["invitation_waiting"] is True
 
 
 async def test_an_expired_preview_does_not_hold_the_others_after_the_purge(

@@ -75,7 +75,7 @@ class InvitationsMixin:
             pages = portal.invitations()
         while (page := await _next_page(pages)) is not None:
             for item in page:
-                known = self.db.find_lead(source, str(item.get("id") or ""))
+                known = self.known_lead(source, str(item.get("id") or ""))
                 if known and known.status == "new" and known.meta.get("invited"):
                     retries.append(item)
                     continue
@@ -103,8 +103,7 @@ class InvitationsMixin:
         job_id = str(posting.get("id") or "")
         if not job_id:
             return None
-        existing = self.db.find_lead(source, job_id)
-        if self._invitation_handled(existing):
+        if self._invitation_done(source, job_id):
             return None
         try:
             detail = (
@@ -120,34 +119,58 @@ class InvitationsMixin:
                 type(exc).__name__,
             )
             return None
-        existing = self.db.find_lead(source, job_id)
-        if self._invitation_handled(existing):
+        if self._invitation_done(source, job_id):
             return None
+        existing = self.known_lead(source, job_id)
         merged = {**posting, **detail}
         merged.setdefault("id", job_id)
         if merged.get("can_apply") is False:
             logger.info("invitación job=%s omitida: no se puede postular", job_id)
             return None
-        if existing is None or existing.meta.get("invited"):
-            return await self.ingest_job(
-                merged,
-                source=source,
-                apply_filters=True,
-                invitation_uid=uid,
-                invited=True,
-                stats=stats,
-            )
-        return await self._upgrade_invitation(existing, merged, uid, stats)
+        try:
+            if existing is None or (
+                existing.meta.get("invited") and existing.status == "new"
+            ):
+                return await self.ingest_job(
+                    merged,
+                    source=source,
+                    apply_filters=True,
+                    invitation_uid=uid,
+                    invited=True,
+                    stats=stats,
+                )
+            return await self._upgrade_invitation(existing, merged, uid, stats)
+        finally:
+            self._invitation_done(source, job_id)
+
+    def _invitation_done(self, source: str, job_id: str) -> bool:
+        """True si un lead del aviso ya atendió la invitación.
+
+        Solo entonces marca los demás, para que tampoco se postule por ellos. Antes no:
+        una marca puesta de más haría pasar por atendida una invitación sin avisar.
+        """
+        leads = self._leads_of_job(source, job_id)
+        if not any(self._invitation_handled(lead) for lead in leads):
+            return False
+        for lead in leads:
+            if not lead.meta.get("invited"):
+                lead.meta["invited"] = True
+                self.db.update_lead(lead)
+        return True
 
     @staticmethod
-    def _invitation_handled(lead: Lead | None) -> bool:
-        """Una invitación que sigue en `new` se quedó sin puntuar: se reintenta."""
-        return (
-            lead is not None and bool(lead.meta.get("invited")) and lead.status != "new"
-        )
+    def _invitation_handled(lead: Lead) -> bool:
+        """Una invitación que sigue en `new` se quedó sin puntuar: se reintenta.
+
+        También si el aviso volvió por otra vía, como un enlace, y quedó en `error`.
+        """
+        waiting = lead.status == "error" and lead.meta.get("invitation_waiting")
+        return bool(lead.meta.get("invited")) and lead.status != "new" and not waiting
 
     def _invitation_upgradeable(self, lead: Lead) -> bool:
-        if lead.meta.get("invited"):
+        if self._invitation_handled(lead) or (
+            lead.meta.get("invited") and lead.status == "new"
+        ):
             return False
         if lead.status == "discarded":
             return bool(lead.discard_reason) and (
@@ -222,6 +245,7 @@ class InvitationsMixin:
         current.connects_cost = job.get("connects_cost")
         current.meta.update(meta)
         current.meta.pop("score_retry", None)
+        current.meta.pop("invitation_waiting", None)
         current.last_error = None
         current.decision = "card"
         current.discard_reason = None

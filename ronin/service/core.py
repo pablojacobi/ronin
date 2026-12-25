@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 from collections.abc import Iterator
 from datetime import datetime, timedelta
+from itertools import islice
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -83,6 +84,29 @@ def _checked_notice(notice: object) -> Notice | None:
     return notice
 
 
+_MAX_OTHER_IDS = 50
+_MAX_ID_LENGTH = 200
+"""Lo más que se acepta de `other_job_ids()`: van todos en una consulta."""
+
+_LOOKUP_ORDER = (
+    "sent",
+    "sending",
+    "send_unknown",
+    "preview_ready",
+    "carded",
+    "digest",
+    "scored",
+    "failed",
+    "discarded",
+    "error",
+    "new",
+)
+"""Qué lead manda cuando un aviso tiene más de uno.
+
+Los que se vuelven a puntuar van al final: uno descartado no revive por su doble.
+"""
+
+
 class RoninService(
     IngestMixin,
     LaneMixin,
@@ -156,6 +180,52 @@ class RoninService(
     def _shown(self, value: object) -> str:
         """Un error o un texto fijo en el idioma del dueño."""
         return localized(self.settings, value)
+
+    def known_lead(self, source: str, job_id: str) -> Lead | None:
+        """El lead de ese aviso, aunque se haya guardado con otro de sus ids."""
+        return next(iter(self._leads_of_job(source, job_id)), None)
+
+    def _leads_of_job(self, source: str, job_id: str) -> list[Lead]:
+        """Los leads de un aviso; primero el que manda.
+
+        Puede haber más de uno si se guardaron antes de reconocer sus otros ids. Manda
+        el enviado o en envío, y después el más avanzado (`_LOOKUP_ORDER`).
+        """
+        others = self._other_job_ids(source, job_id)
+        if not others:
+            lead = self.db.find_lead(source, job_id)
+            return [lead] if lead is not None else []
+        return sorted(
+            self.db.find_leads(source, (job_id, *others)),
+            key=lambda lead: (
+                _LOOKUP_ORDER.index(lead.status),
+                not lead.meta.get("invited"),
+                lead.job_id != job_id,
+            ),
+        )
+
+    def _other_job_ids(self, source: str, job_id: str) -> tuple[str, ...]:
+        portal = self.portals.get(source)
+        if portal is None:
+            return ()
+        try:
+            with portal_guard():
+                given = portal.other_job_ids(job_id)
+                if isinstance(given, str):
+                    raise TypeError("other_job_ids() devolvió un solo texto")
+                others = tuple(islice(given, _MAX_OTHER_IDS + 1))
+                if not all(isinstance(item, str) for item in others):
+                    raise TypeError("other_job_ids() solo puede tener textos")
+                if len(others) > _MAX_OTHER_IDS or any(
+                    len(item) > _MAX_ID_LENGTH for item in others
+                ):
+                    raise ValueError("other_job_ids() devolvió demasiado")
+                for item in others:
+                    item.encode()  # SQLite no acepta lo que no es UTF-8.
+        except Exception as exc:  # noqa: BLE001
+            self._log_unusable(source, "other_job_ids", exc)
+            return ()
+        return others
 
     def portal_in_use(self, name: str) -> bool:
         """True si el dueño lo habilitó o le escribió una búsqueda, y no lo apagó.

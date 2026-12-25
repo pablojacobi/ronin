@@ -112,6 +112,7 @@ CORE_META_KEYS = frozenset(
         "follow_up",
         "hours_band",
         "invitation_uid",
+        "invitation_waiting",
         "invite_card_pending",
         "invite_card_sent",
         "invited",
